@@ -1,0 +1,242 @@
+from pathlib import Path
+import shutil
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
+    QListWidget, QListWidgetItem, QStackedWidget, QLineEdit, QTextEdit,
+    QFormLayout, QMessageBox, QFileDialog, QTableWidget, QTableWidgetItem,
+    QSplitter, QComboBox, QGroupBox
+)
+from . import database as db
+
+SAMPLES = [
+    ("Договор и дополнительные соглашения", "Загрузи договор, приложения, сметы и дополнительные соглашения. Проверь состав и редакции."),
+    ("Проектная документация", "Загрузи PDF проекта: планы, схемы, разрезы, узлы и спецификации. В этой версии хранение доступно; автоматический анализ чертежей ещё не реализован."),
+    ("КС-2 и ведомости объёмов", "Добавь КС-2 за каждый месяц отдельным файлом. Накопительные объёмы и защита от двойного закрытия будут реализованы в следующем модуле."),
+    ("Паспорта и сертификаты", "Документы качества материалов и оборудования. В этой версии они сохраняются в карточке объекта без автоматического распознавания."),
+    ("АОСР, схемы и журналы", "Исполнительные документы. Пока доступно централизованное хранение; генератор и нормативная проверка — следующий этап.")
+]
+
+class MainWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        db.init_db()
+        self.setWindowTitle("ПТО-АССИСТЕНТ — рабочее место инженера ПТО")
+        self.resize(1180, 760)
+        self.current_project_id = None
+        self._build_ui()
+        self.refresh_projects()
+
+    def _build_ui(self):
+        central = QWidget()
+        self.setCentralWidget(central)
+        outer = QHBoxLayout(central)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+
+        side = QWidget()
+        side.setObjectName("sidebar")
+        side.setFixedWidth(235)
+        sl = QVBoxLayout(side)
+        brand = QLabel("ПТО-АССИСТЕНТ")
+        brand.setObjectName("brand")
+        sl.addWidget(brand)
+        sub = QLabel("Рабочее место инженера")
+        sub.setObjectName("muted")
+        sl.addWidget(sub)
+        sl.addSpacing(20)
+        self.nav_projects = QPushButton("  Объекты")
+        self.nav_projects.clicked.connect(lambda: self.pages.setCurrentIndex(0))
+        sl.addWidget(self.nav_projects)
+        self.nav_docs = QPushButton("  Документы объекта")
+        self.nav_docs.clicked.connect(self.open_documents)
+        sl.addWidget(self.nav_docs)
+        self.nav_samples = QPushButton("  Справочник документов")
+        self.nav_samples.clicked.connect(lambda: self.pages.setCurrentIndex(2))
+        sl.addWidget(self.nav_samples)
+        sl.addStretch()
+        sl.addWidget(QLabel("Локальный режим • данные на этом ПК"))
+        outer.addWidget(side)
+
+        self.pages = QStackedWidget()
+        outer.addWidget(self.pages, 1)
+        self.pages.addWidget(self._projects_page())
+        self.pages.addWidget(self._documents_page())
+        self.pages.addWidget(self._samples_page())
+
+        self.setStyleSheet("""
+        QMainWindow { background: #f3f5f8; }
+        QWidget { font-family: Segoe UI; font-size: 10pt; color: #202a36; }
+        #sidebar { background: #182638; color: white; }
+        #sidebar QLabel { color: #dce5ef; padding: 4px 12px; }
+        #brand { font-size: 17pt; font-weight: 700; color: white; padding-top: 20px; }
+        #muted { color: #aab9c9; }
+        #sidebar QPushButton { text-align: left; color: #edf3fa; background: transparent; border: 0; padding: 12px; }
+        #sidebar QPushButton:hover { background: #2a4058; }
+        QPushButton { background: #245b91; color: white; border: 0; border-radius: 5px; padding: 8px 13px; }
+        QPushButton:hover { background: #1d4b78; }
+        QPushButton:disabled { background: #aab5c0; }
+        QLineEdit, QTextEdit, QComboBox { background: white; border: 1px solid #cbd4df; border-radius: 4px; padding: 6px; }
+        QTableWidget, QListWidget { background: white; border: 1px solid #d5dce5; border-radius: 5px; }
+        QGroupBox { font-weight: 600; border: 1px solid #d5dce5; border-radius: 6px; margin-top: 10px; padding: 10px; }
+        QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; }
+        """)
+
+    def page_header(self, title, description):
+        w = QWidget()
+        l = QVBoxLayout(w)
+        l.setContentsMargins(24, 20, 24, 12)
+        t = QLabel(title); t.setStyleSheet("font-size:20pt;font-weight:700;")
+        d = QLabel(description); d.setStyleSheet("color:#647386;")
+        l.addWidget(t); l.addWidget(d)
+        return w
+
+    def _projects_page(self):
+        page = QWidget(); layout = QVBoxLayout(page); layout.setContentsMargins(0,0,0,0)
+        layout.addWidget(self.page_header("Строительные объекты", "Создавай объекты и храни исходную документацию в едином рабочем пространстве."))
+        body = QWidget(); bl = QVBoxLayout(body); bl.setContentsMargins(24,8,24,24)
+        bar = QHBoxLayout()
+        self.search = QLineEdit(); self.search.setPlaceholderText("Поиск по названию объекта, заказчику или адресу…")
+        self.search.textChanged.connect(self.refresh_projects)
+        add = QPushButton("+ Создать объект"); add.clicked.connect(self.create_project)
+        bar.addWidget(self.search,1); bar.addWidget(add)
+        bl.addLayout(bar)
+        self.project_table = QTableWidget(0,5)
+        self.project_table.setHorizontalHeaderLabels(["Объект","Заказчик","Подрядчик","Раздел","Статус"])
+        self.project_table.horizontalHeader().setStretchLastSection(True)
+        self.project_table.setSelectionBehavior(QTableWidget.SelectRows)
+        self.project_table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.project_table.doubleClicked.connect(self.open_documents)
+        bl.addWidget(self.project_table,1)
+        buttons = QHBoxLayout()
+        open_btn = QPushButton("Открыть объект"); open_btn.clicked.connect(self.open_documents)
+        del_btn = QPushButton("Удалить объект"); del_btn.setStyleSheet("background:#a33d3d;"); del_btn.clicked.connect(self.remove_project)
+        buttons.addWidget(open_btn); buttons.addWidget(del_btn); buttons.addStretch()
+        bl.addLayout(buttons)
+        layout.addWidget(body,1)
+        return page
+
+    def _documents_page(self):
+        page = QWidget(); layout = QVBoxLayout(page); layout.setContentsMargins(0,0,0,0)
+        self.doc_header = self.page_header("Документы объекта", "Выбери объект в разделе «Объекты», чтобы работать с его файлами.")
+        layout.addWidget(self.doc_header)
+        body = QWidget(); bl = QVBoxLayout(body); bl.setContentsMargins(24,8,24,24)
+        top = QHBoxLayout()
+        self.project_label = QLabel("Объект не выбран"); self.project_label.setStyleSheet("font-weight:700;font-size:13pt;")
+        add_doc = QPushButton("+ Добавить документы"); add_doc.clicked.connect(self.add_documents)
+        top.addWidget(self.project_label,1); top.addWidget(add_doc)
+        bl.addLayout(top)
+        self.doc_table = QTableWidget(0,4)
+        self.doc_table.setHorizontalHeaderLabels(["Файл","Категория","Добавлен","Путь хранения"])
+        self.doc_table.horizontalHeader().setStretchLastSection(True)
+        self.doc_table.setEditTriggers(QTableWidget.NoEditTriggers)
+        bl.addWidget(self.doc_table,1)
+        note_group = QGroupBox("Рабочая заметка")
+        nl = QVBoxLayout(note_group)
+        self.note_edit = QTextEdit(); self.note_edit.setPlaceholderText("Например: запросить актуальную спецификацию у проектировщика…")
+        save_note = QPushButton("Сохранить заметку"); save_note.clicked.connect(self.save_note)
+        nl.addWidget(self.note_edit); nl.addWidget(save_note)
+        bl.addWidget(note_group)
+        layout.addWidget(body,1)
+        return page
+
+    def _samples_page(self):
+        page = QWidget(); layout = QVBoxLayout(page); layout.setContentsMargins(0,0,0,0)
+        layout.addWidget(self.page_header("Справочник образцов и подсказок", "Подсказки по составу исходной и исполнительной документации."))
+        body = QWidget(); bl = QVBoxLayout(body); bl.setContentsMargins(24,8,24,24)
+        for title, description in SAMPLES:
+            group = QGroupBox(title)
+            gl = QVBoxLayout(group)
+            gl.addWidget(QLabel(description))
+            bl.addWidget(group)
+        bl.addStretch()
+        layout.addWidget(body,1)
+        return page
+
+    def refresh_projects(self):
+        if not hasattr(self, "project_table"): return
+        query = self.search.text().lower() if hasattr(self, "search") else ""
+        rows = [r for r in db.list_projects() if query in " ".join(str(r[k] or "") for k in ("name","customer","contractor","address","section")).lower()]
+        self.project_table.setRowCount(len(rows))
+        for i, r in enumerate(rows):
+            vals = [r["name"], r["customer"], r["contractor"], r["section"], r["status"]]
+            for j, v in enumerate(vals):
+                self.project_table.setItem(i,j,QTableWidgetItem(str(v or "")))
+            self.project_table.item(i,0).setData(Qt.UserRole, r["id"])
+        self.project_table.resizeColumnsToContents()
+
+    def selected_project_id(self):
+        row = self.project_table.currentRow()
+        if row < 0: return None
+        item = self.project_table.item(row,0)
+        return item.data(Qt.UserRole) if item else None
+
+    def create_project(self):
+        dialog = QWidget()
+        from PySide6.QtWidgets import QDialog, QDialogButtonBox
+        dlg = QDialog(self); dlg.setWindowTitle("Новый строительный объект"); dlg.resize(460,300)
+        form = QFormLayout(dlg)
+        fields = {}
+        for key, label in [("name","Название объекта *"),("customer","Заказчик"),("contractor","Подрядчик"),("address","Адрес"),("section","Раздел / направление")]:
+            field = QLineEdit(); fields[key] = field; form.addRow(label,field)
+        buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(dlg.accept); buttons.rejected.connect(dlg.reject); form.addRow(buttons)
+        if dlg.exec():
+            name = fields["name"].text().strip()
+            if not name:
+                QMessageBox.warning(self,"Проверка","Название объекта обязательно."); return
+            db.add_project(name, fields["customer"].text(), fields["contractor"].text(), fields["address"].text(), fields["section"].text())
+            self.refresh_projects()
+
+    def open_documents(self):
+        pid = self.selected_project_id()
+        if pid is None and self.current_project_id is not None:
+            pid = self.current_project_id
+        if pid is None:
+            QMessageBox.information(self,"Выбор объекта","Сначала выбери объект в таблице."); return
+        self.current_project_id = pid
+        row = next((r for r in db.list_projects() if r["id"] == pid), None)
+        self.project_label.setText(row["name"] if row else "Объект")
+        self.refresh_documents()
+        self.pages.setCurrentIndex(1)
+
+    def refresh_documents(self):
+        rows = db.list_documents(self.current_project_id)
+        self.doc_table.setRowCount(len(rows))
+        for i,r in enumerate(rows):
+            vals = [r["original_name"],r["category"],r["added_at"],r["stored_path"]]
+            for j,v in enumerate(vals): self.doc_table.setItem(i,j,QTableWidgetItem(str(v)))
+        self.doc_table.resizeColumnsToContents()
+
+    def add_documents(self):
+        if not self.current_project_id:
+            QMessageBox.information(self,"Выбор объекта","Сначала открой объект."); return
+        paths,_ = QFileDialog.getOpenFileNames(self,"Добавить документы","","Документы (*.pdf *.doc *.docx *.xls *.xlsx *.jpg *.jpeg *.png *.tif *.tiff);;Все файлы (*.*)")
+        if not paths: return
+        project = next(r for r in db.list_projects() if r["id"] == self.current_project_id)
+        safe = "".join(c if c.isalnum() or c in " -_." else "_" for c in project["name"]).strip() or f"object_{self.current_project_id}"
+        target_dir = db.FILES_DIR / f"{self.current_project_id}_{safe}"
+        target_dir.mkdir(parents=True,exist_ok=True)
+        for src in paths:
+            srcp = Path(src)
+            dest = target_dir / srcp.name
+            if dest.exists():
+                dest = target_dir / f"{srcp.stem}_{len(list(target_dir.iterdir()))}{srcp.suffix}"
+            shutil.copy2(srcp,dest)
+            db.add_document(self.current_project_id,srcp.name,dest)
+        self.refresh_documents()
+
+    def save_note(self):
+        body = self.note_edit.toPlainText().strip()
+        if not self.current_project_id or not body:
+            QMessageBox.information(self,"Заметка","Открой объект и введи текст заметки."); return
+        db.add_note(self.current_project_id,body)
+        self.note_edit.clear()
+        QMessageBox.information(self,"Сохранено","Заметка сохранена в локальной базе объекта.")
+
+    def remove_project(self):
+        pid = self.selected_project_id()
+        if pid is None: return
+        answer = QMessageBox.question(self,"Удалить объект","Удалить объект и записи о его документах из базы? Файлы на диске не удаляются.")
+        if answer == QMessageBox.Yes:
+            db.delete_project(pid); self.refresh_projects()
