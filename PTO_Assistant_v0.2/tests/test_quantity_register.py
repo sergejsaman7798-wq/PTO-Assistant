@@ -98,6 +98,25 @@ class QuantityRegisterTests(unittest.TestCase):
         with self.assertRaisesRegex(qr.DuplicateQuantityLineError, "уже учтена"):
             qr.add_monthly_line(feb, *source_args)
 
+    def test_source_line_can_be_reused_after_report_rejection(self):
+        rejected = qr.create_monthly_report(
+            self.contract_id, "2026-01", "КС-2-REJECTED", self.ks2_doc_1
+        )
+        source_args = (
+            self.item_id, "10", self.ks2_doc_1, "таблица 1, строка 3",
+            "Объём 10 м3",
+        )
+        qr.add_monthly_line(rejected, *source_args)
+        qr.reject_monthly_report(rejected)
+
+        replacement = qr.create_monthly_report(
+            self.contract_id, "2026-02", "КС-2-REPLACEMENT", self.ks2_doc_1
+        )
+        qr.add_monthly_line(replacement, *source_args)
+        profile = qr.get_contract_register(self.contract_id)["items"][0]
+        self.assertEqual(profile["approved_quantity"], "0")
+        self.assertEqual(profile["draft_quantity"], "10")
+
     def test_report_from_another_contract_cannot_use_item(self):
         other_contract = qr.create_contract(
             self.project_id, "ДОГ-002", "Другой договор", self.contract_doc
