@@ -350,6 +350,7 @@ class MainWindow(QMainWindow):
             report_combo.clear()
             table.setRowCount(0)
             if contract_id is None:
+                update_report_actions()
                 return
             register = quantity_register.get_contract_register(contract_id)
             for report in register["reports"]:
