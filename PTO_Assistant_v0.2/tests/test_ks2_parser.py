@@ -33,6 +33,11 @@ class KS2ParserTests(unittest.TestCase):
         self.assertEqual(rows[0]["description"], "Монтаж арматуры А500С")
         self.assertEqual(rows[0]["quantity"], "12.75")
 
+    def test_row_sequence_number_is_not_mistaken_for_item_code(self):
+        segments = [{"locator": "строка 4",
+                     "text": "1 | Устройство бетона | м3 | 15"}]
+        self.assertEqual(ks2_parser.parse_ks2_segments(segments, 3), [])
+
     def test_exact_code_and_unit_only_suggests_manual_match(self):
         items = [{"item_id": 9, "item_code": "1.2", "description": "Бетон",
                   "unit": "м3"}]
