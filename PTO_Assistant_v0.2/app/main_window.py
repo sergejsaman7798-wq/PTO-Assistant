@@ -10,6 +10,7 @@ from . import database as db
 from . import document_storage
 from . import backup
 from . import document_processing
+from . import project_analysis
 
 SAMPLES = [
     ("Договор и дополнительные соглашения", "Загрузи договор, приложения, сметы и дополнительные соглашения. Проверь состав и редакции."),
@@ -129,9 +130,10 @@ class MainWindow(QMainWindow):
         history_btn = QPushButton("История версий"); history_btn.clicked.connect(self.show_document_history)
         index_btn = QPushButton("Извлечь текст"); index_btn.clicked.connect(self.index_selected_document)
         search_btn = QPushButton("Поиск по тексту"); search_btn.clicked.connect(self.search_project_content)
+        analyze_btn = QPushButton("Анализ реквизитов"); analyze_btn.clicked.connect(self.analyze_selected_document)
         backup_btn = QPushButton("Создать резервную копию"); backup_btn.clicked.connect(self.create_backup)
         restore_btn = QPushButton("Восстановить из копии"); restore_btn.clicked.connect(self.restore_backup)
-        top.addWidget(self.project_label,1); top.addWidget(index_btn); top.addWidget(search_btn)
+        top.addWidget(self.project_label,1); top.addWidget(index_btn); top.addWidget(search_btn); top.addWidget(analyze_btn)
         top.addWidget(history_btn); top.addWidget(backup_btn); top.addWidget(restore_btn); top.addWidget(add_doc)
         bl.addLayout(top)
         self.doc_table = QTableWidget(0,6)
@@ -318,6 +320,35 @@ class MainWindow(QMainWindow):
             )
         except Exception as exc:
             QMessageBox.warning(self, "Не удалось извлечь текст", str(exc))
+
+
+    def analyze_selected_document(self):
+        row = self.doc_table.currentRow()
+        if row < 0:
+            QMessageBox.information(self, "Анализ реквизитов", "Сначала выбери документ в таблице.")
+            return
+        item = self.doc_table.item(row, 0)
+        document_id = item.data(Qt.UserRole) if item else None
+        try:
+            result = project_analysis.analyze_document(document_id)
+            facts = result["facts"]
+            labels = {
+                "project_codes": "Шифры проекта", "axes": "Оси",
+                "elevations": "Отметки", "materials": "Материалы",
+                "quantities": "Количество и единицы", "work_types": "Виды работ"
+            }
+            lines = ["Тип документа: " + str(result.get("document_type") or "не определён")]
+            for key, label in labels.items():
+                values = facts.get(key, [])
+                if values:
+                    lines.append("\n" + label + ":")
+                    for fact in values[:12]:
+                        lines.append("• " + fact["value"] + " [" + fact["source_locator"] +
+                                     "; уверенность: " + fact["confidence"] + "]")
+            lines.append("\n" + result["notice"])
+            QMessageBox.information(self, "Результат анализа документа", "\n".join(lines)[:14000])
+        except Exception as exc:
+            QMessageBox.warning(self, "Не удалось проанализировать документ", str(exc))
 
     def search_project_content(self):
         if not self.current_project_id:
