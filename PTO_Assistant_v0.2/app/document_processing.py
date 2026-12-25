@@ -119,16 +119,22 @@ def search_project_documents(project_id, query, limit=100):
     terms = [term.strip() for term in str(query or "").split() if term.strip()]
     if not terms:
         return []
-    conditions = " AND ".join(["LOWER(t.text) LIKE ?"] * len(terms))
-    params = [f"%{term.casefold()}%" for term in terms]
-    params.extend([project_id, max(1, min(int(limit), 500))])
+    maximum = max(1, min(int(limit), 500))
     with db.connect() as con:
         rows = con.execute(
-            f"""SELECT d.id AS document_id, d.original_name, t.locator, t.text
-                FROM document_text t
-                JOIN documents d ON d.id=t.document_id
-                WHERE {conditions} AND d.project_id=?
-                ORDER BY d.original_name, t.id LIMIT ?""",
-            params,
+            """SELECT d.id AS document_id, d.original_name, t.locator, t.text
+               FROM document_text t
+               JOIN documents d ON d.id=t.document_id
+               WHERE d.project_id=?
+               ORDER BY d.original_name, t.id""",
+            (project_id,),
         ).fetchall()
-    return [dict(row) for row in rows]
+    # Python casefold корректно обрабатывает кириллицу; SQLite LOWER этого не гарантирует.
+    matches = []
+    for row in rows:
+        normalized = row["text"].casefold()
+        if all(term.casefold() in normalized for term in terms):
+            matches.append(dict(row))
+            if len(matches) >= maximum:
+                break
+    return matches
