@@ -35,7 +35,28 @@ jobs:
           if (!(Test-Path "$tess\tesseract.exe")) {
             throw "Tesseract executable was not installed at $tess"
           }
-          Invoke-WebRequest -Uri "https://github.com/tesseract-ocr/tessdata_fast/raw/refs/heads/main/rus.traineddata" -OutFile "$tess\tessdata\rus.traineddata"
+          $model = "$tess\tessdata\rus.traineddata"
+          $urls = @(
+            "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/rus.traineddata",
+            "https://github.com/tesseract-ocr/tessdata_fast/raw/refs/heads/main/rus.traineddata"
+          )
+          $downloaded = $false
+          for ($attempt = 1; $attempt -le 5 -and !$downloaded; $attempt++) {
+            foreach ($url in $urls) {
+              try {
+                Invoke-WebRequest -Uri $url -OutFile $model -TimeoutSec 90
+                if ((Test-Path $model) -and (Get-Item $model).Length -gt 1000000) {
+                  $downloaded = $true
+                  break
+                }
+              } catch {
+                Write-Warning "OCR model download attempt $attempt failed: $($_.Exception.Message)"
+                Remove-Item $model -ErrorAction SilentlyContinue
+              }
+            }
+            if (!$downloaded) { Start-Sleep -Seconds (5 * $attempt) }
+          }
+          if (!$downloaded) { throw "Russian OCR model could not be downloaded after retries." }
           if (!(Test-Path "$tess\tessdata\eng.traineddata")) {
             throw "English OCR model is missing"
           }
