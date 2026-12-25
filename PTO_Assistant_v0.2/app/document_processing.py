@@ -115,7 +115,7 @@ def extract_document(path):
     if ext not in SUPPORTED_FORMATS:
         raise DocumentProcessingError(
             f"Формат {ext or '(без расширения)'} пока не поддерживается для извлечения текста. "
-            "Для изображений и сканов используется локальный OCR, если движок Tesseract доступен."
+            "OCR доступен для поддерживаемых изображений и сканированных PDF."
         )
 
     result = []
@@ -188,9 +188,16 @@ def extract_document(path):
                         result.append(item)
 
         elif ext in {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"}:
-            item = _segment("изображение", _ocr_image(source))
-            if item:
-                result.append(item)
+            from PIL import Image
+            with Image.open(source) as image:
+                frame_count = getattr(image, "n_frames", 1)
+                for frame_number in range(frame_count):
+                    image.seek(frame_number)
+                    recognized = _ocr_image(image.copy())
+                    locator = "изображение" if frame_count == 1 else f"кадр {frame_number + 1}"
+                    item = _segment(locator, recognized)
+                    if item:
+                        result.append(item)
 
     except DocumentProcessingError:
         raise
@@ -199,7 +206,7 @@ def extract_document(path):
 
     if not result:
         raise DocumentProcessingError(
-            "Текст не найден. Возможно, документ состоит из сканов или изображений; для него понадобится OCR."
+            "Текст не найден. Возможно, документ пустой, изображение низкого качества или текст не удалось распознать."
         )
     return result
 
