@@ -51,7 +51,7 @@ def analyze_segments(segments, filename=""):
             if not any(x["value"] == value for x in facts["axes"]):
                 facts["axes"].append(_fact(value, locator, text, "low"))
         for match in ELEVATION.finditer(text):
-            value = match.group(1).replace(",", ".")
+            value = match.group(1).replace(",", ".").lstrip("+")
             if not any(x["value"] == value for x in facts["elevations"]):
                 facts["elevations"].append(_fact(value, locator, text, "high"))
         for term in MATERIAL_TERMS:
