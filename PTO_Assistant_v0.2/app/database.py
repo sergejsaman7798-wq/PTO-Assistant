@@ -65,6 +65,12 @@ def init_db():
             text TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS ix_document_text_document ON document_text(document_id);
+        CREATE TABLE IF NOT EXISTS document_analysis (
+            document_id INTEGER PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+            schema_version INTEGER NOT NULL,
+            result_json TEXT NOT NULL,
+            analyzed_at TEXT NOT NULL
+        );
         """)
         # Миграция базы версии 0.2: существующие записи и файлы сохраняются.
         _ensure_column(con, "documents", "sha256", "TEXT")
