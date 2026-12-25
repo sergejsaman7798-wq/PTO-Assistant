@@ -1,5 +1,6 @@
 """Извлечение текста из документов проекта и локальный поиск по содержимому."""
 from pathlib import Path
+from contextlib import contextmanager
 import csv
 import os
 import shutil
@@ -66,10 +67,11 @@ def _ocr_image(image):
         from PIL import Image, ImageOps
         executable, tessdata = _tesseract_paths()
         pytesseract.pytesseract.tesseract_cmd = str(executable)
+        config = f'--tessdata-dir "{tessdata}"' if tessdata else ""
         image_context = Image.open(image) if isinstance(image, (str, Path)) else _image_context(image)
         with image_context as opened:
             prepared = ImageOps.exif_transpose(opened).convert("RGB")
-            languages = pytesseract.get_languages(config="")
+            languages = pytesseract.get_languages(config=config)
             if "rus" in languages and "eng" in languages:
                 language = "rus+eng"
             elif "rus" in languages:
@@ -80,15 +82,12 @@ def _ocr_image(image):
                 raise DocumentProcessingError(
                     "Не найдены языковые модели OCR rus/eng. Добавьте rus.traineddata и eng.traineddata в tessdata."
                 )
-            config = f'--tessdata-dir "{tessdata}"' if tessdata else ""
             return pytesseract.image_to_string(prepared, lang=language, config=config)
     except DocumentProcessingError:
         raise
     except Exception as exc:
         raise DocumentProcessingError(f"Ошибка локального OCR: {exc}") from exc
 
-
-from contextlib import contextmanager
 
 
 @contextmanager
@@ -124,25 +123,28 @@ def extract_document(path):
         if ext == ".pdf":
             from pypdf import PdfReader
             reader = PdfReader(str(source))
-            for number, page in enumerate(reader.pages, 1):
-                page_text = page.extract_text() or ""
-                if not page_text.strip():
-                    try:
-                        import pypdfium2 as pdfium
-                        pdf_document = pdfium.PdfDocument(str(source))
+            pdf_document = None
+            try:
+                for number, page in enumerate(reader.pages, 1):
+                    page_text = page.extract_text() or ""
+                    if not page_text.strip():
                         try:
+                            if pdf_document is None:
+                                import pypdfium2 as pdfium
+                                pdf_document = pdfium.PdfDocument(str(source))
                             page_text = _ocr_pdf_page(pdf_document[number - 1])
-                        finally:
-                            pdf_document.close()
-                    except DocumentProcessingError:
-                        raise
-                    except Exception as exc:
-                        raise DocumentProcessingError(
-                            f"Не удалось выполнить OCR страницы {number}: {exc}"
-                        ) from exc
-                item = _segment(f"страница {number}", page_text)
-                if item:
-                    result.append(item)
+                        except DocumentProcessingError:
+                            raise
+                        except Exception as exc:
+                            raise DocumentProcessingError(
+                                f"Не удалось выполнить OCR страницы {number}: {exc}"
+                            ) from exc
+                    item = _segment(f"страница {number}", page_text)
+                    if item:
+                        result.append(item)
+            finally:
+                if pdf_document is not None:
+                    pdf_document.close()
 
         elif ext == ".docx":
             from docx import Document
