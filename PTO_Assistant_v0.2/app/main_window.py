@@ -5,7 +5,8 @@ from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QListWidget, QListWidgetItem, QStackedWidget, QLineEdit, QTextEdit,
     QFormLayout, QMessageBox, QFileDialog, QTableWidget, QTableWidgetItem,
-    QSplitter, QComboBox, QGroupBox, QInputDialog, QDialog, QDialogButtonBox
+    QSplitter, QComboBox, QGroupBox, QInputDialog, QDialog, QDialogButtonBox,
+    QGridLayout, QSizePolicy
 )
 from . import database as db
 from . import document_storage
@@ -58,7 +59,8 @@ class MainWindow(QMainWindow):
         self.nav_docs = QPushButton("  Документы объекта")
         self.nav_docs.clicked.connect(self.open_documents)
         sl.addWidget(self.nav_docs)
-        self.nav_samples = QPushButton("  Справочник документов")
+        self.nav_samples = QPushButton("  Справочник")
+        self.nav_samples.setToolTip("Справочник документов")
         self.nav_samples.clicked.connect(lambda: self.pages.setCurrentIndex(2))
         sl.addWidget(self.nav_samples)
         sl.addStretch()
@@ -80,7 +82,7 @@ class MainWindow(QMainWindow):
         #muted { color: #aab9c9; }
         #sidebar QPushButton { text-align: left; color: #edf3fa; background: transparent; border: 0; padding: 12px; }
         #sidebar QPushButton:hover { background: #2a4058; }
-        QPushButton { background: #245b91; color: white; border: 0; border-radius: 5px; padding: 8px 13px; }
+        QPushButton { background: #245b91; color: white; border: 0; border-radius: 5px; padding: 7px 10px; min-height: 36px; }
         QPushButton:hover { background: #1d4b78; }
         QPushButton:disabled { background: #aab5c0; }
         QLineEdit, QTextEdit, QComboBox { background: white; border: 1px solid #cbd4df; border-radius: 4px; padding: 6px; }
@@ -128,19 +130,45 @@ class MainWindow(QMainWindow):
         self.doc_header = self.page_header("Документы объекта", "Выбери объект в разделе «Объекты», чтобы работать с его файлами.")
         layout.addWidget(self.doc_header)
         body = QWidget(); bl = QVBoxLayout(body); bl.setContentsMargins(24,8,24,24)
-        top = QHBoxLayout()
-        self.project_label = QLabel("Объект не выбран"); self.project_label.setStyleSheet("font-weight:700;font-size:13pt;")
-        add_doc = QPushButton("+ Добавить документы"); add_doc.clicked.connect(self.add_documents)
-        quantity_btn = QPushButton("Реестр объёмов"); quantity_btn.clicked.connect(self.open_quantity_register)
-        history_btn = QPushButton("История версий"); history_btn.clicked.connect(self.show_document_history)
-        index_btn = QPushButton("Извлечь текст"); index_btn.clicked.connect(self.index_selected_document)
-        search_btn = QPushButton("Поиск по тексту"); search_btn.clicked.connect(self.search_project_content)
-        analyze_btn = QPushButton("Анализ реквизитов"); analyze_btn.clicked.connect(self.analyze_selected_document)
-        profile_btn = QPushButton("Сводка по объекту"); profile_btn.clicked.connect(self.show_project_profile)
-        backup_btn = QPushButton("Создать резервную копию"); backup_btn.clicked.connect(self.create_backup)
-        restore_btn = QPushButton("Восстановить из копии"); restore_btn.clicked.connect(self.restore_backup)
-        top.addWidget(self.project_label,1); top.addWidget(index_btn); top.addWidget(search_btn); top.addWidget(analyze_btn); top.addWidget(profile_btn)
-        top.addWidget(history_btn); top.addWidget(backup_btn); top.addWidget(restore_btn); top.addWidget(quantity_btn); top.addWidget(add_doc)
+        top = QVBoxLayout()
+        self.project_label = QLabel("Объект не выбран")
+        self.project_label.setStyleSheet("font-weight:700;font-size:13pt;")
+        top.addWidget(self.project_label)
+
+        action_buttons = [
+            QPushButton("Извлечь текст"),
+            QPushButton("Поиск по тексту"),
+            QPushButton("Анализ реквизитов"),
+            QPushButton("Сводка по объекту"),
+            QPushButton("История версий"),
+            QPushButton("Создать резервную копию"),
+            QPushButton("Восстановить из копии"),
+            QPushButton("Реестр объёмов"),
+            QPushButton("+ Добавить документы"),
+        ]
+        callbacks = [
+            self.index_selected_document,
+            self.search_project_content,
+            self.analyze_selected_document,
+            self.show_project_profile,
+            self.show_document_history,
+            self.create_backup,
+            self.restore_backup,
+            self.open_quantity_register,
+            self.add_documents,
+        ]
+        action_grid = QGridLayout()
+        action_grid.setHorizontalSpacing(8)
+        action_grid.setVerticalSpacing(8)
+        for index, (button, callback) in enumerate(zip(action_buttons, callbacks)):
+            button.clicked.connect(callback)
+            button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            button.setMinimumHeight(42)
+            button.setToolTip(button.text())
+            action_grid.addWidget(button, index // 3, index % 3)
+        for column in range(3):
+            action_grid.setColumnStretch(column, 1)
+        top.addLayout(action_grid)
         bl.addLayout(top)
         self.doc_table = QTableWidget(0,6)
         self.doc_table.setHorizontalHeaderLabels(["Файл","Версия","Категория","Добавлен","Размер","Путь хранения"])
@@ -277,6 +305,8 @@ class MainWindow(QMainWindow):
         contract_bar.addWidget(contract_combo, 1)
         add_contract_btn = QPushButton("+ Договор")
         add_item_btn = QPushButton("+ Позиция договора")
+        for button in (add_contract_btn, add_item_btn):
+            button.setMinimumHeight(40)
         contract_bar.addWidget(add_contract_btn)
         contract_bar.addWidget(add_item_btn)
         layout.addLayout(contract_bar)
@@ -285,19 +315,29 @@ class MainWindow(QMainWindow):
         report_bar.addWidget(QLabel("Месячный отчёт:"))
         report_combo = QComboBox()
         report_bar.addWidget(report_combo, 1)
+        layout.addLayout(report_bar)
+
         add_report_btn = QPushButton("+ КС-2 / отчёт")
         add_line_btn = QPushButton("+ Строка объёма")
         import_ks2_btn = QPushButton("Импорт строк КС-2")
         drawing_reference_btn = QPushButton("Привязка к чертежу")
         approve_btn = QPushButton("Подтвердить")
         reject_btn = QPushButton("Отклонить")
-        report_bar.addWidget(add_report_btn)
-        report_bar.addWidget(add_line_btn)
-        report_bar.addWidget(import_ks2_btn)
-        report_bar.addWidget(drawing_reference_btn)
-        report_bar.addWidget(approve_btn)
-        report_bar.addWidget(reject_btn)
-        layout.addLayout(report_bar)
+        report_actions = QGridLayout()
+        report_actions.setHorizontalSpacing(8)
+        report_actions.setVerticalSpacing(8)
+        report_action_buttons = (
+            add_report_btn, add_line_btn, import_ks2_btn,
+            drawing_reference_btn, approve_btn, reject_btn,
+        )
+        for index, button in enumerate(report_action_buttons):
+            button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+            button.setMinimumHeight(42)
+            button.setToolTip(button.text())
+            report_actions.addWidget(button, index // 3, index % 3)
+        for column in range(3):
+            report_actions.setColumnStretch(column, 1)
+        layout.addLayout(report_actions)
 
         table = QTableWidget(0, 8)
         table.setHorizontalHeaderLabels([
