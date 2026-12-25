@@ -40,6 +40,28 @@ def _pdf_table_segments(page_number, tables):
     return segments
 
 
+def _extract_pdf_tables(page):
+    """Ищет таблицы сначала по линиям, затем по текстовой геометрии."""
+    tables = page.extract_tables() or []
+    if any(any(any(str(cell or "").strip() for cell in (row or [])) for row in (table or [])) for table in tables):
+        return tables
+    # В сметах и КС-2 часто нет нарисованных границ ячеек.
+    # Стратегия text пытается восстановить колонки по выравниванию текста.
+    try:
+        text_tables = page.extract_tables(table_settings={
+            "vertical_strategy": "text",
+            "horizontal_strategy": "text",
+            "min_words_vertical": 2,
+            "min_words_horizontal": 1,
+        }) or []
+    except Exception:
+        return tables
+    return text_tables if any(
+        any(any(str(cell or "").strip() for cell in (row or [])) for row in (table or []))
+        for table in text_tables
+    ) else tables
+
+
 
 def _tesseract_paths():
     """Находит движок OCR и языковые данные в комплекте приложения или системе."""
@@ -171,7 +193,7 @@ def extract_document(path):
                         # OCR-страницы сюда не попадают: без реальных границ ячеек
                         # автоматическое выделение колонок было бы ненадёжным.
                         if number <= len(layout_pdf.pages):
-                            tables = layout_pdf.pages[number - 1].extract_tables()
+                            tables = _extract_pdf_tables(layout_pdf.pages[number - 1])
                             result.extend(_pdf_table_segments(number, tables))
             finally:
                 if pdf_document is not None:
