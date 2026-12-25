@@ -98,5 +98,28 @@ class DrawingReferenceTests(unittest.TestCase):
             dr.create_reference(*args)
 
 
+    def test_deleting_project_cascades_all_quantity_and_drawing_records(self):
+        reference_id = dr.create_reference(
+            self.line_id, self.drawing_doc, "лист КЖ-3", "sheet", "КЖ-3",
+            "Номер листа указан в основной надписи"
+        )
+        self.assertTrue(reference_id)
+
+        db.delete_project(self.project_id)
+
+        with db.connect() as con:
+            for table in (
+                "projects",
+                "documents",
+                "quantity_contracts",
+                "quantity_contract_items",
+                "quantity_monthly_reports",
+                "quantity_monthly_lines",
+                "quantity_drawing_references",
+            ):
+                count = con.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+                self.assertEqual(count, 0, f"Остались записи в таблице {table}")
+
+
 if __name__ == "__main__":
     unittest.main()
