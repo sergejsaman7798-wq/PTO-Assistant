@@ -140,7 +140,7 @@ class KS2ParserTests(unittest.TestCase):
                   "description": "Устройство бетонной подготовки", "unit": "м3"}]
         rows = ks2_parser.parse_ks2_segments(
             [{"locator": "лист 2, строка 5",
-              "text": "Наименование работ | Ед. изм. | Количество\\n"
+              "text": "Наименование работ | Ед. изм. | Количество\n"
                       "Устройство бетонной подготовки | м3 | 8,25"}],
             55, items
         )
