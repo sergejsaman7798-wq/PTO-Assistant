@@ -85,6 +85,16 @@ class DocumentProcessingTests(unittest.TestCase):
         self.assertEqual(parts[0]["locator"], "изображение")
         self.assertIn("АОСР", parts[0]["text"])
 
+    def test_multipage_tiff_ocr_preserves_frame_locations(self):
+        from PIL import Image
+        path = self.docs_dir / "scans.tiff"
+        first = Image.new("RGB", (20, 20), "white")
+        second = Image.new("RGB", (20, 20), "white")
+        first.save(path, save_all=True, append_images=[second])
+        with patch("app.document_processing._ocr_image", side_effect=["Первая страница", "Вторая страница"]):
+            parts = document_processing.extract_document(path)
+        self.assertEqual([part["locator"] for part in parts], ["кадр 1", "кадр 2"])
+
     def test_scanned_pdf_page_uses_local_ocr(self):
         from pypdf import PdfWriter
         path = self.docs_dir / "scan.pdf"
