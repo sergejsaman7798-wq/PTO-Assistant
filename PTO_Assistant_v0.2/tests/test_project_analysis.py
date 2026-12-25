@@ -69,5 +69,38 @@ class ProjectAnalysisTests(unittest.TestCase):
         self.assertEqual(json.loads(row["result_json"]), result)
 
 
+    def test_extracts_negative_and_decimal_elevations_and_units(self):
+        result = project_analysis.analyze_segments(
+            [{"locator": "лист 1", "text": "Отметка -0,300; отм. +12.500; объём 5 м.п. и 2 т."}],
+            "схема.txt"
+        )
+        values = {x["value"] for x in result["facts"]["elevations"]}
+        self.assertIn("-0.300", values)
+        self.assertIn("12.500", values)
+        quantities = {x["value"] for x in result["facts"]["quantities"]}
+        self.assertIn("5 м.п.", quantities)
+        self.assertIn("2 т", quantities)
+
+    def test_document_type_evidence_comes_from_matching_segment(self):
+        result = project_analysis.analyze_segments(
+            [
+                {"locator": "стр. 1", "text": "Исполнительная схема наружных сетей."},
+                {"locator": "стр. 2", "text": "Примечание: рабочая документация использована."},
+            ],
+            "схема.pdf"
+        )
+        self.assertEqual(result["document_type"], "Исполнительная схема")
+        self.assertEqual(result["facts"]["document_type"][0]["source_locator"], "стр. 1")
+
+    def test_work_types_are_short_and_deduplicated(self):
+        source = "Устройство фундамента. Устройство фундамента. " + ("дополнительное описание " * 20)
+        result = project_analysis.analyze_segments(
+            [{"locator": "стр. 3", "text": source}],
+            "работы.txt"
+        )
+        self.assertEqual(len(result["facts"]["work_types"]), 1)
+        self.assertLess(len(result["facts"]["work_types"][0]["value"]), len(source))
+
+
 if __name__ == "__main__":
     unittest.main()
