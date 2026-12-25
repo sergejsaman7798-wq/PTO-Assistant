@@ -69,7 +69,12 @@ def _ocr_image(image):
         from PIL import Image, ImageOps
         executable, tessdata = _tesseract_paths()
         pytesseract.pytesseract.tesseract_cmd = str(executable)
-        config = f'--tessdata-dir "{tessdata}"' if tessdata else ""
+        # На Windows кавычки в --tessdata-dir могут попасть в путь,
+        # и Tesseract пытается открыть каталог с буквальными кавычками.
+        # Передаём каталог через переменную окружения вместо аргумента CLI.
+        if tessdata:
+            os.environ["TESSDATA_PREFIX"] = str(tessdata)
+        config = ""
         image_context = Image.open(image) if isinstance(image, (str, Path)) else _image_context(image)
         with image_context as opened:
             prepared = ImageOps.exif_transpose(opened).convert("RGB")
