@@ -227,15 +227,15 @@ class MainWindow(QMainWindow):
             return
         lines = []
         for number, version in enumerate(versions, 1):
-            lines.append("Версия " + str(number) + " • " + version["added_at"] + "\n" + version["stored_path"])
-        QMessageBox.information(self, "История версий документа", "\n\n".join(lines))
+            lines.append("Версия " + str(number) + " • " + version["added_at"] + chr(10) + version["stored_path"])
+        QMessageBox.information(self, "История версий документа", (chr(10) + chr(10)).join(lines))
 
     def create_backup(self):
         try:
             archive_path = backup.create_backup()
             manifest = backup.verify_backup(archive_path)
-            QMessageBox.information(self, "Резервная копия создана",
-                "Архив проверен.\nФайлов объектов: " + str(manifest["files_count"]) + "\n\n" + str(archive_path))
+            message = "Архив проверен." + chr(10) + "Файлов объектов: " + str(manifest["files_count"]) + chr(10) + chr(10) + str(archive_path)
+            QMessageBox.information(self, "Резервная копия создана", message)
         except Exception as exc:
             QMessageBox.critical(self, "Ошибка резервного копирования", str(exc))
     @staticmethod
