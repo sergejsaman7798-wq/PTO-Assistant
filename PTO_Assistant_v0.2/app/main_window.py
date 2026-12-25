@@ -17,7 +17,7 @@ from . import quantity_register
 SAMPLES = [
     ("Договор и дополнительные соглашения", "Загрузи договор, приложения, сметы и дополнительные соглашения. Проверь состав и редакции."),
     ("Проектная документация", "Загрузи PDF проекта: планы, схемы, разрезы, узлы и спецификации. В этой версии хранение доступно; автоматический анализ чертежей ещё не реализован."),
-    ("КС-2 и ведомости объёмов", "Добавь КС-2 за каждый месяц отдельным файлом. Накопительные объёмы и защита от двойного закрытия будут реализованы в следующем модуле."),
+    ("КС-2 и ведомости объёмов", "Добавляй КС-2 за каждый месяц отдельным файлом. В разделе «Реестр объёмов» можно связать договорные позиции с месячными отчётами, учитывать подтверждённые объёмы накопительно и выявлять повторный ввод. Значения пока проверяет и вносит инженер вручную."),
     ("Паспорта и сертификаты", "Документы качества материалов и оборудования. В этой версии они сохраняются в карточке объекта без автоматического распознавания."),
     ("АОСР, схемы и журналы", "Исполнительные документы. Пока доступно централизованное хранение; генератор и нормативная проверка — следующий этап.")
 ]
@@ -300,8 +300,8 @@ class MainWindow(QMainWindow):
         ])
         table.setEditTriggers(QTableWidget.NoEditTriggers)
         table.setSelectionBehavior(QTableWidget.SelectRows)
-        table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
         layout.addWidget(table, 1)
 
         source_options = [
@@ -339,6 +339,8 @@ class MainWindow(QMainWindow):
             contract_combo.blockSignals(False)
 
             contract_id = selected_contract_id()
+            current_report = selected_report_id()
+            report_combo.blockSignals(True)
             report_combo.clear()
             table.setRowCount(0)
             if contract_id is None:
@@ -350,6 +352,11 @@ class MainWindow(QMainWindow):
                     f"{report['period']} • {report['report_number']} • {status}",
                     report["id"],
                 )
+            if current_report is not None:
+                report_index = report_combo.findData(current_report)
+                if report_index >= 0:
+                    report_combo.setCurrentIndex(report_index)
+            report_combo.blockSignals(False)
             for row_index, item in enumerate(register["items"]):
                 table.insertRow(row_index)
                 status = "ПРЕВЫШЕНИЕ ДОГОВОРА" if item["over_contract"] else "В норме"
