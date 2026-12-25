@@ -1,0 +1,147 @@
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from app import database as db
+from app import quantity_register as qr
+
+
+class QuantityRegisterTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.old = (db.APP_DIR, db.FILES_DIR, db.DB_PATH)
+        db.APP_DIR = Path(self.temp.name) / "data"
+        db.FILES_DIR = db.APP_DIR / "files"
+        db.DB_PATH = db.APP_DIR / "test.sqlite3"
+        db.init_db()
+        self.project_id = db.add_project("Объект для реестра")
+        self.contract_doc = self.add_document("contract.pdf")
+        self.ks2_doc_1 = self.add_document("ks2-2026-01.pdf")
+        self.ks2_doc_2 = self.add_document("ks2-2026-02.pdf")
+        self.contract_id = qr.create_contract(
+            self.project_id, "ДОГ-001", "Договор на строительные работы",
+            self.contract_doc,
+        )
+        self.item_id = qr.add_contract_item(
+            self.contract_id, "1.1", "Устройство бетонной подготовки",
+            "м3", "100.000", self.contract_doc, "таблица 2, строка 4",
+            "Устройство бетонной подготовки — 100,000 м3",
+        )
+
+    def tearDown(self):
+        db.APP_DIR, db.FILES_DIR, db.DB_PATH = self.old
+        self.temp.cleanup()
+
+    def add_document(self, name):
+        return db.add_document(
+            self.project_id, name, db.FILES_DIR / name, category="Исходный документ"
+        )
+
+    def test_only_approved_reports_count_in_cumulative_quantity(self):
+        jan = qr.create_monthly_report(
+            self.contract_id, "2026-01", "КС-2-01", self.ks2_doc_1
+        )
+        qr.add_monthly_line(
+            jan, self.item_id, "30,250", self.ks2_doc_1, "таблица 1, строка 3",
+            "За январь — 30,250 м3",
+        )
+        feb = qr.create_monthly_report(
+            self.contract_id, "2026-02", "КС-2-02", self.ks2_doc_2
+        )
+        qr.add_monthly_line(
+            feb, self.item_id, "20.125", self.ks2_doc_2, "таблица 1, строка 3",
+            "За февраль — 20,125 м3",
+        )
+
+        draft_profile = qr.get_contract_register(self.contract_id)["items"][0]
+        self.assertEqual(draft_profile["approved_quantity"], "0")
+        self.assertEqual(draft_profile["draft_quantity"], "50.375")
+        qr.approve_monthly_report(jan)
+        approved_profile = qr.get_contract_register(self.contract_id)["items"][0]
+        self.assertEqual(approved_profile["approved_quantity"], "30.25")
+        self.assertEqual(approved_profile["draft_quantity"], "20.125")
+        self.assertEqual(approved_profile["remaining_quantity"], "69.75")
+
+        qr.approve_monthly_report(feb)
+        final_profile = qr.get_contract_register(self.contract_id)["items"][0]
+        self.assertEqual(final_profile["approved_quantity"], "50.375")
+        self.assertEqual(final_profile["remaining_quantity"], "49.625")
+        self.assertFalse(final_profile["over_contract"])
+
+    def test_same_source_line_cannot_be_added_twice(self):
+        report = qr.create_monthly_report(
+            self.contract_id, "2026-01", "КС-2-02", self.ks2_doc_1
+        )
+        args = (
+            report, self.item_id, "10", self.ks2_doc_1, "таблица 1, строка 3",
+            "Объём 10 м3",
+        )
+        qr.add_monthly_line(*args)
+        with self.assertRaisesRegex(qr.DuplicateQuantityLineError, "уже добавлена"):
+            qr.add_monthly_line(*args)
+
+    def test_report_from_another_contract_cannot_use_item(self):
+        other_contract = qr.create_contract(
+            self.project_id, "ДОГ-002", "Другой договор", self.contract_doc
+        )
+        report = qr.create_monthly_report(
+            other_contract, "2026-01", "КС-2-03", self.ks2_doc_1
+        )
+        with self.assertRaisesRegex(qr.QuantityRegisterError, "другого договора"):
+            qr.add_monthly_line(
+                report, self.item_id, "1", self.ks2_doc_1, "строка 1", "Объём 1"
+            )
+
+    def test_source_document_must_belong_to_same_project(self):
+        other_project = db.add_project("Другой объект")
+        foreign_doc = db.add_document(
+            other_project, "foreign.pdf", db.FILES_DIR / "foreign.pdf"
+        )
+        with self.assertRaisesRegex(qr.QuantityRegisterError, "выбранном строительном объекте"):
+            qr.create_monthly_report(
+                self.contract_id, "2026-03", "КС-2-04", foreign_doc
+            )
+
+    def test_invalid_or_nonpositive_quantity_is_rejected(self):
+        with self.assertRaisesRegex(qr.QuantityRegisterError, "больше нуля"):
+            qr.add_contract_item(
+                self.contract_id, "1.2", "Неверная позиция", "м3", "-5",
+                self.contract_doc, "строка 5", "Количество -5",
+            )
+        with self.assertRaisesRegex(qr.QuantityRegisterError, "корректное число"):
+            qr.add_contract_item(
+                self.contract_id, "1.3", "Неверная позиция", "м3", "много",
+                self.contract_doc, "строка 6", "Количество не указано",
+            )
+
+    def test_approved_report_is_immutable(self):
+        report = qr.create_monthly_report(
+            self.contract_id, "2026-01", "КС-2-05", self.ks2_doc_1
+        )
+        qr.add_monthly_line(
+            report, self.item_id, "10", self.ks2_doc_1, "строка 1", "10 м3"
+        )
+        qr.approve_monthly_report(report)
+        with self.assertRaisesRegex(qr.QuantityRegisterError, "только черновик"):
+            qr.add_monthly_line(
+                report, self.item_id, "1", self.ks2_doc_1, "строка 2", "1 м3"
+            )
+
+    def test_over_contract_volume_is_reported_not_silently_hidden(self):
+        report = qr.create_monthly_report(
+            self.contract_id, "2026-01", "КС-2-06", self.ks2_doc_1
+        )
+        qr.add_monthly_line(
+            report, self.item_id, "105", self.ks2_doc_1, "строка 1", "105 м3"
+        )
+        qr.approve_monthly_report(report)
+        item = qr.get_contract_register(self.contract_id)["items"][0]
+        self.assertTrue(item["over_contract"])
+        self.assertEqual(item["remaining_quantity"], "-5")
+
+
+if __name__ == "__main__":
+    unittest.main()
