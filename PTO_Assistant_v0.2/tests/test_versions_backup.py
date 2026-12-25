@@ -143,5 +143,31 @@ class VersionAndBackupTests(unittest.TestCase):
             backup.verify_backup(corrupted)
 
 
+    def test_restore_rolls_back_if_database_reopen_fails(self):
+        source = self.root / "current.txt"
+        source.write_bytes(b"current data")
+        saved = document_storage.store_document(self.project_id, source, self.target)
+        archive_path = backup.create_backup()
+
+        db.add_project("Новый объект после снимка")
+        original_init_db = db.init_db
+
+        def fail_reopen():
+            raise RuntimeError("Искусственная ошибка проверки после установки")
+
+        db.init_db = fail_reopen
+        try:
+            with self.assertRaises(RuntimeError):
+                backup.restore_backup(archive_path)
+        finally:
+            db.init_db = original_init_db
+
+        names = [row["name"] for row in db.list_projects()]
+        self.assertEqual(names, ["Новый объект после снимка", "Тестовый объект"])
+        restored_current = Path(saved["stored_path"])
+        self.assertTrue(restored_current.is_file())
+        self.assertEqual(restored_current.read_bytes(), b"current data")
+
+
 if __name__ == "__main__":
     unittest.main()
