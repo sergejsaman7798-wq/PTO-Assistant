@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
 )
 from . import database as db
 from . import document_storage
+from . import backup
 
 SAMPLES = [
     ("Договор и дополнительные соглашения", "Загрузи договор, приложения, сметы и дополнительные соглашения. Проверь состав и редакции."),
@@ -124,10 +125,12 @@ class MainWindow(QMainWindow):
         top = QHBoxLayout()
         self.project_label = QLabel("Объект не выбран"); self.project_label.setStyleSheet("font-weight:700;font-size:13pt;")
         add_doc = QPushButton("+ Добавить документы"); add_doc.clicked.connect(self.add_documents)
-        top.addWidget(self.project_label,1); top.addWidget(add_doc)
+        history_btn = QPushButton("История версий"); history_btn.clicked.connect(self.show_document_history)
+        backup_btn = QPushButton("Создать резервную копию"); backup_btn.clicked.connect(self.create_backup)
+        top.addWidget(self.project_label,1); top.addWidget(history_btn); top.addWidget(backup_btn); top.addWidget(add_doc)
         bl.addLayout(top)
-        self.doc_table = QTableWidget(0,5)
-        self.doc_table.setHorizontalHeaderLabels(["Файл","Категория","Добавлен","Размер","Путь хранения"])
+        self.doc_table = QTableWidget(0,6)
+        self.doc_table.setHorizontalHeaderLabels(["Файл","Версия","Категория","Добавлен","Размер","Путь хранения"])
         self.doc_table.horizontalHeader().setStretchLastSection(True)
         self.doc_table.setEditTriggers(QTableWidget.NoEditTriggers)
         bl.addWidget(self.doc_table,1)
@@ -205,11 +208,36 @@ class MainWindow(QMainWindow):
         for i, r in enumerate(rows):
             size = r["file_size"]
             size_text = self._format_size(size) if size is not None else "—"
-            vals = [r["original_name"], r["category"], r["added_at"], size_text, r["stored_path"]]
+            vals = [r["original_name"], str(r["version_number"]) + "/" + str(r["version_count"]), r["category"], r["added_at"], size_text, r["stored_path"]]
             for j, value in enumerate(vals):
                 self.doc_table.setItem(i,j,QTableWidgetItem(str(value)))
+            self.doc_table.item(i,0).setData(Qt.UserRole, r["id"])
         self.doc_table.resizeColumnsToContents()
 
+    def show_document_history(self):
+        row = self.doc_table.currentRow()
+        if row < 0:
+            QMessageBox.information(self, "История версий", "Сначала выбери документ в таблице.")
+            return
+        item = self.doc_table.item(row, 0)
+        document_id = item.data(Qt.UserRole) if item else None
+        versions = db.list_document_versions(document_id) if document_id else []
+        if not versions:
+            QMessageBox.information(self, "История версий", "История для этого документа не найдена.")
+            return
+        lines = []
+        for number, version in enumerate(versions, 1):
+            lines.append("Версия " + str(number) + " • " + version["added_at"] + "\n" + version["stored_path"])
+        QMessageBox.information(self, "История версий документа", "\n\n".join(lines))
+
+    def create_backup(self):
+        try:
+            archive_path = backup.create_backup()
+            manifest = backup.verify_backup(archive_path)
+            QMessageBox.information(self, "Резервная копия создана",
+                "Архив проверен.\nФайлов объектов: " + str(manifest["files_count"]) + "\n\n" + str(archive_path))
+        except Exception as exc:
+            QMessageBox.critical(self, "Ошибка резервного копирования", str(exc))
     @staticmethod
     def _format_size(size):
         value = float(size)
