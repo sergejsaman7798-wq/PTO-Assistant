@@ -5,7 +5,7 @@ from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QListWidget, QListWidgetItem, QStackedWidget, QLineEdit, QTextEdit,
     QFormLayout, QMessageBox, QFileDialog, QTableWidget, QTableWidgetItem,
-    QSplitter, QComboBox, QGroupBox, QInputDialog
+    QSplitter, QComboBox, QGroupBox, QInputDialog, QDialog, QDialogButtonBox
 )
 from . import database as db
 from . import document_storage
@@ -13,6 +13,7 @@ from . import backup
 from . import document_processing
 from . import project_analysis
 from . import quantity_register
+from . import ks2_parser
 
 SAMPLES = [
     ("Договор и дополнительные соглашения", "Загрузи договор, приложения, сметы и дополнительные соглашения. Проверь состав и редакции."),
@@ -285,10 +286,12 @@ class MainWindow(QMainWindow):
         report_bar.addWidget(report_combo, 1)
         add_report_btn = QPushButton("+ КС-2 / отчёт")
         add_line_btn = QPushButton("+ Строка объёма")
+        import_ks2_btn = QPushButton("Импорт строк КС-2")
         approve_btn = QPushButton("Подтвердить")
         reject_btn = QPushButton("Отклонить")
         report_bar.addWidget(add_report_btn)
         report_bar.addWidget(add_line_btn)
+        report_bar.addWidget(import_ks2_btn)
         report_bar.addWidget(approve_btn)
         report_bar.addWidget(reject_btn)
         layout.addLayout(report_bar)
@@ -486,6 +489,133 @@ class MainWindow(QMainWindow):
             except Exception as exc:
                 QMessageBox.warning(dlg, "Не удалось добавить объём", str(exc))
 
+        def import_ks2():
+            report_id = selected_report_id()
+            contract_id = selected_contract_id()
+            if report_id is None or contract_id is None:
+                QMessageBox.information(dlg, "Импорт КС-2", "Сначала создай и выбери месячный отчёт.")
+                return
+            register = quantity_register.get_contract_register(contract_id)
+            report = next((r for r in register["reports"] if r["id"] == report_id), None)
+            if report is None or report["status"] != "draft":
+                QMessageBox.information(dlg, "Импорт КС-2", "Импортировать строки можно только в черновик отчёта.")
+                return
+            if not register["items"]:
+                QMessageBox.information(dlg, "Импорт КС-2", "Сначала добавь позиции договора.")
+                return
+
+            source_id = choose_source("Выбери документ КС-2 для разбора")
+            if source_id is None:
+                return
+            source_row = next((row for row in documents if row["id"] == source_id), None)
+            if source_row is None:
+                QMessageBox.warning(dlg, "Импорт КС-2", "Исходный документ не найден в карточке объекта.")
+                return
+            try:
+                segments = document_processing.extract_document(source_row["stored_path"])
+                candidates = ks2_parser.parse_ks2_segments(
+                    segments, source_id, register["items"]
+                )
+            except Exception as exc:
+                QMessageBox.warning(dlg, "Импорт КС-2", f"Не удалось разобрать документ:\\n{exc}")
+                return
+
+            if not candidates:
+                QMessageBox.information(
+                    dlg, "Импорт КС-2",
+                    "Не найдены строки, которые можно безопасно разобрать автоматически. "
+                    "Пока распознаются строки с явными разделителями столбцов (например, XLSX, CSV и таблицы DOCX). "
+                    "Для PDF и сканов потребуется отдельный разбор табличной структуры. "
+                    "Ни один объём не был добавлен."
+                )
+                return
+
+            review = QDialog(dlg)
+            review.setWindowTitle("Проверка строк КС-2 перед импортом")
+            review.resize(1180, 560)
+            review_layout = QVBoxLayout(review)
+            review_layout.addWidget(QLabel(
+                f"Найдено строк: {len(candidates)}. Отметь только проверенные строки, "
+                "выбери позицию договора и проверь количество. Автоматического подтверждения нет."
+            ))
+            review_table = QTableWidget(len(candidates), 7)
+            review_table.setHorizontalHeaderLabels([
+                "Добавить", "Место в документе", "Шифр", "Наименование работ",
+                "Ед.", "Количество", "Позиция договора"
+            ])
+            review_table.setWordWrap(True)
+            review_table.setSelectionBehavior(QTableWidget.SelectRows)
+            review_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
+            review_table.horizontalHeader().setSectionResizeMode(6, QHeaderView.Stretch)
+            item_labels = [
+                f"{item['item_code']} — {item['description']} ({item['unit']})"
+                for item in register["items"]
+            ]
+            for row_index, candidate in enumerate(candidates):
+                check = QTableWidgetItem()
+                check.setFlags(Qt.ItemIsEnabled | Qt.ItemIsUserCheckable)
+                check.setCheckState(Qt.Unchecked)
+                check.setToolTip(candidate["evidence"])
+                review_table.setItem(row_index, 0, check)
+                values = [
+                    candidate["source_locator"], candidate["item_code"],
+                    candidate["description"], candidate["unit"], candidate["quantity"]
+                ]
+                for column, value in enumerate(values, start=1):
+                    cell = QTableWidgetItem(str(value))
+                    cell.setToolTip(candidate["evidence"])
+                    review_table.setItem(row_index, column, cell)
+                position_combo = QComboBox()
+                position_combo.addItem("— выбрать вручную —", None)
+                for item, label in zip(register["items"], item_labels):
+                    position_combo.addItem(label, item["item_id"])
+                suggested = candidate.get("suggested_item_id")
+                if suggested is not None:
+                    suggested_index = position_combo.findData(suggested)
+                    if suggested_index >= 0:
+                        position_combo.setCurrentIndex(suggested_index)
+                position_combo.setToolTip(candidate.get("match_reason", ""))
+                review_table.setCellWidget(row_index, 6, position_combo)
+            review_table.resizeRowsToContents()
+            review_layout.addWidget(review_table, 1)
+            buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+            buttons.button(QDialogButtonBox.Ok).setText("Добавить отмеченные строки")
+            buttons.button(QDialogButtonBox.Cancel).setText("Отмена")
+            buttons.accepted.connect(review.accept)
+            buttons.rejected.connect(review.reject)
+            review_layout.addWidget(buttons)
+            if review.exec() != QDialog.Accepted:
+                return
+
+            added = 0
+            errors = []
+            for row_index, candidate in enumerate(candidates):
+                check = review_table.item(row_index, 0)
+                if check is None or check.checkState() != Qt.Checked:
+                    continue
+                position_combo = review_table.cellWidget(row_index, 6)
+                item_id = position_combo.currentData() if position_combo else None
+                if item_id is None:
+                    errors.append(f"{candidate['source_locator']}: не выбрана позиция договора")
+                    continue
+                quantity_cell = review_table.item(row_index, 5)
+                quantity = quantity_cell.text().strip() if quantity_cell else ""
+                try:
+                    quantity_register.add_monthly_line(
+                        report_id, item_id, quantity, source_id,
+                        candidate["source_locator"], candidate["evidence"]
+                    )
+                    added += 1
+                except Exception as exc:
+                    errors.append(f"{candidate['source_locator']}: {exc}")
+            refresh()
+            summary = f"Добавлено строк в черновик: {added}."
+            if errors:
+                summary += "\\n\\nНе добавлены:\\n" + "\\n".join(errors[:12])
+                if len(errors) > 12:
+                    summary += f"\\nИ ещё ошибок: {len(errors) - 12}."
+            QMessageBox.information(dlg, "Результат импорта КС-2", summary)
+
         def change_report_status(approve):
             report_id = selected_report_id()
             if report_id is None:
@@ -513,6 +643,7 @@ class MainWindow(QMainWindow):
         add_item_btn.clicked.connect(add_item)
         add_report_btn.clicked.connect(add_report)
         add_line_btn.clicked.connect(add_line)
+        import_ks2_btn.clicked.connect(import_ks2)
         approve_btn.clicked.connect(lambda: change_report_status(True))
         reject_btn.clicked.connect(lambda: change_report_status(False))
 
