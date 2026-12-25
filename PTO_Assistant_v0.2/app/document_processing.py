@@ -47,7 +47,9 @@ def _tesseract_paths():
     tessdata_candidates = []
     configured_data = os.environ.get("TESSDATA_PREFIX")
     if configured_data:
-        tessdata_candidates.append(Path(configured_data))
+        configured_path = Path(configured_data)
+        nested_tessdata = configured_path / "tessdata"
+        tessdata_candidates.append(nested_tessdata if nested_tessdata.is_dir() else configured_path)
     if executable:
         tessdata_candidates.append(executable.parent / "tessdata")
     if getattr(sys, "frozen", False):
@@ -76,11 +78,9 @@ def _ocr_image(image):
                 language = "rus+eng"
             elif "rus" in languages:
                 language = "rus"
-            elif "eng" in languages:
-                language = "eng"
             else:
                 raise DocumentProcessingError(
-                    "Не найдены языковые модели OCR rus/eng. Добавьте rus.traineddata и eng.traineddata в tessdata."
+                    "Не найдена русская языковая модель OCR. Добавьте rus.traineddata в папку tessdata."
                 )
             return pytesseract.image_to_string(prepared, lang=language, config=config)
     except DocumentProcessingError:
@@ -98,7 +98,7 @@ def _image_context(image):
 def _ocr_pdf_page(page):
     """Преобразует страницу PDF в изображение и распознаёт её."""
     try:
-        bitmap = page.render(scale=2.0)
+        bitmap = page.render(scale=3.0)
         return _ocr_image(bitmap.to_pil())
     except DocumentProcessingError:
         raise
