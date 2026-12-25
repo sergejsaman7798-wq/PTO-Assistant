@@ -91,6 +91,28 @@ class OCRTableExtractionTests(unittest.TestCase):
         self.assertEqual(rows[0]["match"], "unit_mismatch")
         self.assertEqual(rows[0]["status"], "needs_review")
 
+    def test_cells_in_different_tesseract_blocks_join_by_visual_row(self):
+        data = tsv([
+            [("Шифр", 10, 28), ("Наименование", 110, 82),
+             ("Ед. изм.", 310, 42), ("Количество", 410, 70)],
+            [("5.3.1", 10, 32), ("Устройство", 110, 65),
+             ("покрытия", 180, 62), ("м2", 310, 16), ("45", 410, 15)],
+        ])
+        # Tesseract sometimes puts cells of one visual row into separate blocks.
+        for index in range(len(data["text"])):
+            data["block_num"][index] = index + 1
+            data["par_num"][index] = index + 10
+            data["line_num"][index] = index + 20
+            data["top"][index] += (index % 3) * 2
+
+        segments = rows_from_tesseract_data(data, 9)
+        rows = parse_ks2_segments(segments, 703)
+
+        self.assertEqual(len(segments), 2)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["description"], "Устройство покрытия")
+        self.assertEqual(rows[0]["quantity"], "45")
+
     def test_normal_word_spacing_is_not_split_into_columns(self):
         data = tsv([
             [("Устройство", 10, 65), ("бетонной", 82, 55),
