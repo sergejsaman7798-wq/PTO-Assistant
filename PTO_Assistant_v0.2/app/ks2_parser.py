@@ -82,21 +82,27 @@ def parse_ks2_segments(segments, source_document_id, contract_items=None):
         raise KS2ParseError("Не указан исходный документ КС-2.")
     candidates = []
     seen = set()
+    headers_by_group = {}
     for segment in segments or []:
         locator = str(segment.get("locator") or "").strip()
         text = str(segment.get("text") or "")
         if not locator or not text:
             continue
-        lines = text.splitlines() if "\n" in text else [text]
-        header = None
+        # XLSX/CSV extractors often return one row per segment. Keep the
+        # column map between rows, but reset it for a new sheet/table.
+        group = re.sub(r",\\s*строка\\s+\\d+$", "", locator, flags=re.IGNORECASE)
+        if group == locator and re.fullmatch(r"строка\\s+\\d+", locator, flags=re.IGNORECASE):
+            group = "default"
+        lines = text.splitlines() if "\\n" in text else [text]
         for line in lines:
             cells = [part.strip() for part in line.split("|")]
             if len(cells) < 3:
                 continue
             possible_header = _header_map(cells)
             if possible_header:
-                header = possible_header
+                headers_by_group[group] = possible_header
                 continue
+            header = headers_by_group.get(group)
             if header:
                 code = _cell(cells, header, "code")
                 description = _cell(cells, header, "description")
