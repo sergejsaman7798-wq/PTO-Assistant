@@ -27,6 +27,22 @@ jobs:
           pip install -r PTO_Assistant_v0.2/requirements.txt
           pip install pyinstaller
 
+      - name: Install Tesseract OCR
+        shell: pwsh
+        run: |
+          choco install tesseract -y --no-progress
+          $tess = "C:\Program Files\Tesseract-OCR"
+          if (!(Test-Path "$tess\tesseract.exe")) {
+            throw "Tesseract executable was not installed at $tess"
+          }
+          Invoke-WebRequest -Uri "https://github.com/tesseract-ocr/tessdata_fast/raw/refs/heads/main/rus.traineddata" -OutFile "$tess\tessdata\rus.traineddata"
+          if (!(Test-Path "$tess\tessdata\eng.traineddata")) {
+            throw "English OCR model is missing"
+          }
+          if (!(Test-Path "$tess\tessdata\rus.traineddata")) {
+            throw "Russian OCR model download failed"
+          }
+
       - name: Run document storage tests
         run: |
           python -m unittest discover -s PTO_Assistant_v0.2/tests -v
@@ -34,7 +50,7 @@ jobs:
       - name: Build application
         run: |
           cd PTO_Assistant_v0.2
-          pyinstaller --noconfirm --clean --windowed --name "ПТО-АССИСТЕНТ" --collect-all PySide6 main.py
+          pyinstaller --noconfirm --clean --windowed --name "ПТО-АССИСТЕНТ" --collect-all PySide6 --add-data "C:\Program Files\Tesseract-OCR;Tesseract-OCR" main.py
 
       - name: Install Inno Setup
         run: choco install innosetup -y
