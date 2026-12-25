@@ -97,6 +97,37 @@ class DocumentProcessingTests(unittest.TestCase):
         self.assertEqual(parts[0]["locator"], "страница 1")
         self.assertIn("Исполнительная схема", parts[0]["text"])
 
+    def test_ocr_uses_bundled_engine_and_russian_language(self):
+        from PIL import Image
+        path = self.docs_dir / "scan.png"
+        Image.new("RGB", (20, 20), "white").save(path)
+        engine = self.root / "Tesseract-OCR" / "tesseract.exe"
+        engine.parent.mkdir(parents=True)
+        engine.write_bytes(b"test executable placeholder")
+        tessdata = engine.parent / "tessdata"
+        tessdata.mkdir()
+        with patch("app.document_processing._tesseract_paths", return_value=(engine, tessdata)), \
+             patch("pytesseract.get_languages", return_value=["eng", "rus"]), \
+             patch("pytesseract.image_to_string", return_value="Тест OCR") as recognize:
+            text = document_processing._ocr_image(path)
+        self.assertEqual(text, "Тест OCR")
+        self.assertEqual(recognize.call_args.kwargs["lang"], "rus+eng")
+        self.assertIn(str(tessdata), recognize.call_args.kwargs["config"])
+
+    def test_pdf_page_renderer_passes_bitmap_to_ocr(self):
+        from PIL import Image
+        class Bitmap:
+            def to_pil(self):
+                return Image.new("RGB", (10, 10), "white")
+        class Page:
+            def render(self, scale):
+                self.assert_scale = scale
+                return Bitmap()
+        with patch("app.document_processing._ocr_image", return_value="Распознанная страница") as recognize:
+            text = document_processing._ocr_pdf_page(Page())
+        self.assertEqual(text, "Распознанная страница")
+        self.assertEqual(recognize.call_count, 1)
+
     def test_unsupported_format_reports_ocr_limitation(self):
         path = self.docs_dir / "scan.jpg"
         path.write_bytes(b"image")
