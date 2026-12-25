@@ -23,11 +23,19 @@ def calculate_sha256(path):
     return digest.hexdigest()
 
 
-def _available_destination(target_dir, filename):
+def _available_destination(target_dir, filename, version_number=None):
+    source = Path(filename)
+    if version_number and version_number > 1:
+        suffix = f"_v{version_number}"
+        candidate = target_dir / f"{source.stem}{suffix}{source.suffix}"
+        counter = 2
+        while candidate.exists():
+            candidate = target_dir / f"{source.stem}{suffix}_{counter}{source.suffix}"
+            counter += 1
+        return candidate
     candidate = target_dir / filename
     if not candidate.exists():
         return candidate
-    source = Path(filename)
     counter = 2
     while True:
         candidate = target_dir / f"{source.stem}_{counter}{source.suffix}"
@@ -47,9 +55,17 @@ def store_document(project_id, source_path, target_dir, category="Не клас�
     if duplicate:
         raise DuplicateDocumentError(duplicate)
 
+    same_name = db.find_documents_by_name(project_id, source.name)
+    root_document_id = None
+    version_number = 1
+    if same_name:
+        latest = same_name[-1]
+        root_document_id = latest["version_of_id"] or latest["id"]
+        version_number = len(db.list_document_versions(root_document_id)) + 1
+
     target_dir = Path(target_dir)
     target_dir.mkdir(parents=True, exist_ok=True)
-    destination = _available_destination(target_dir, source.name)
+    destination = _available_destination(target_dir, source.name, version_number if root_document_id else None)
     temporary = target_dir / f".{source.name}.{uuid.uuid4().hex}.part"
 
     try:
@@ -72,6 +88,7 @@ def store_document(project_id, source_path, target_dir, category="Не клас�
             file_extension=source.suffix.lower(),
             source_modified_at=source_modified,
             mime_type=mime_type,
+            version_of_id=root_document_id,
         )
         return {
             "id": document_id,
@@ -82,6 +99,8 @@ def store_document(project_id, source_path, target_dir, category="Не клас�
             "file_extension": source.suffix.lower(),
             "source_modified_at": source_modified,
             "mime_type": mime_type,
+            "version_of_id": root_document_id,
+            "version_number": version_number,
         }
     except Exception:
         if temporary.exists():
