@@ -1,15 +1,19 @@
-"""Создание и проверка автономных резервных копий ПТО-АССИСТЕНТ."""
+"""Создание, проверка и безопасное восстановление резервных копий."""
 from datetime import datetime
 import hashlib
 import json
-from pathlib import Path
+import os
+from pathlib import Path, PurePosixPath
+import shutil
 import sqlite3
+import tempfile
 import uuid
 import zipfile
 
 from . import database as db
 
 BACKUP_DIR = db.APP_DIR / "Резервные копии"
+DATABASE_MEMBER = "database/pto_assistant.sqlite3"
 
 
 def _sha256(path):
@@ -41,9 +45,8 @@ def create_backup():
 
         entries = []
         with zipfile.ZipFile(temp_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
-            db_name = "database/pto_assistant.sqlite3"
-            archive.write(temp_db, db_name)
-            entries.append({"path": db_name, "sha256": _sha256(temp_db), "size": temp_db.stat().st_size})
+            archive.write(temp_db, DATABASE_MEMBER)
+            entries.append({"path": DATABASE_MEMBER, "sha256": _sha256(temp_db), "size": temp_db.stat().st_size})
 
             if db.FILES_DIR.exists():
                 for file_path in sorted(p for p in db.FILES_DIR.rglob("*") if p.is_file()):
@@ -59,7 +62,7 @@ def create_backup():
             manifest = {
                 "format": 1,
                 "created_at": datetime.now().astimezone().isoformat(timespec="seconds"),
-                "database": db_name,
+                "database": DATABASE_MEMBER,
                 "files_count": max(0, len(entries) - 1),
                 "entries": entries,
             }
@@ -75,15 +78,129 @@ def create_backup():
                 pass
 
 
+def _safe_member_path(name):
+    """Проверяет имя ZIP-элемента до записи на диск."""
+    if not isinstance(name, str) or not name or "\\\\" in name:
+        raise ValueError("В архиве обнаружено недопустимое имя файла.")
+    path = PurePosixPath(name)
+    if path.is_absolute() or any(part in ("", ".", "..") for part in path.parts):
+        raise ValueError(f"Недопустимый путь внутри архива: {name}")
+    if not (name == DATABASE_MEMBER or name.startswith("files/")):
+        raise ValueError(f"Неожиданный элемент резервной копии: {name}")
+    return path
+
+
 def verify_backup(archive_path):
-    """Проверяет структуру архива и SHA-256 всех сохранённых компонентов."""
+    """Проверяет состав архива, безопасные пути, SQLite и SHA-256 компонентов."""
     with zipfile.ZipFile(archive_path, "r") as archive:
+        bad_member = archive.testzip()
+        if bad_member:
+            raise ValueError(f"Повреждён элемент архива: {bad_member}")
+        names = archive.namelist()
+        if len(names) != len(set(names)) or "manifest.json" not in names:
+            raise ValueError("Архив содержит повторяющиеся элементы или не содержит манифест.")
         manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
-        for entry in manifest.get("entries", []):
-            data = archive.read(entry["path"])
-            digest = hashlib.sha256(data).hexdigest()
-            if digest != entry["sha256"] or len(data) != entry["size"]:
-                raise ValueError(f"Контрольная сумма не совпадает: {entry['path']}")
-        if manifest.get("format") != 1 or not manifest.get("database"):
+        if manifest.get("format") != 1 or manifest.get("database") != DATABASE_MEMBER:
             raise ValueError("Неподдерживаемый формат резервной копии.")
+        entries = manifest.get("entries")
+        if not isinstance(entries, list) or not entries:
+            raise ValueError("В архиве отсутствует список файлов.")
+        expected_names = {"manifest.json"}
+        seen = set()
+        for entry in entries:
+            if not isinstance(entry, dict):
+                raise ValueError("Некорректная запись манифеста.")
+            member = entry.get("path")
+            _safe_member_path(member)
+            if member in seen:
+                raise ValueError(f"Повторяющийся путь в манифесте: {member}")
+            seen.add(member)
+            expected_names.add(member)
+            data = archive.read(member)
+            if len(data) != entry.get("size") or hashlib.sha256(data).hexdigest() != entry.get("sha256"):
+                raise ValueError(f"Контрольная сумма не совпадает: {member}")
+        if DATABASE_MEMBER not in seen or set(names) != expected_names:
+            raise ValueError("Состав архива не соответствует манифесту.")
+        if manifest.get("files_count") != sum(1 for name in seen if name.startswith("files/")):
+            raise ValueError("Количество файлов в манифесте не совпадает.")
         return manifest
+
+
+def _validate_database(path):
+    """Не допускает замену рабочей БД архивом с повреждённой SQLite-базой."""
+    con = sqlite3.connect(str(path))
+    try:
+        result = con.execute("PRAGMA integrity_check").fetchone()
+        if not result or result[0] != "ok":
+            raise ValueError("База данных в резервной копии повреждена.")
+        violations = con.execute("PRAGMA foreign_key_check").fetchall()
+        if violations:
+            raise ValueError("В базе данных обнаружены нарушенные связи между записями.")
+    finally:
+        con.close()
+
+
+def restore_backup(archive_path):
+    """Проверяет архив, делает предохранительную копию и заменяет БД/файлы с откатом при ошибке."""
+    archive_path = Path(archive_path)
+    manifest = verify_backup(archive_path)
+    db.APP_DIR.mkdir(parents=True, exist_ok=True)
+    staging = Path(tempfile.mkdtemp(prefix=".restore_stage_", dir=str(db.APP_DIR)))
+    token = uuid.uuid4().hex
+    old_db = db.APP_DIR / f".restore_previous_{token}.sqlite3"
+    old_files = db.APP_DIR / f".restore_previous_files_{token}"
+    moved_old_db = moved_old_files = installed_db = installed_files = False
+
+    try:
+        staged_db = staging / DATABASE_MEMBER
+        staged_files = staging / "files"
+        staged_db.parent.mkdir(parents=True, exist_ok=True)
+        staged_files.mkdir(parents=True, exist_ok=True)
+
+        with zipfile.ZipFile(archive_path, "r") as archive:
+            for entry in manifest["entries"]:
+                member = entry["path"]
+                relative = _safe_member_path(member)
+                target = staging.joinpath(*relative.parts)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with archive.open(member, "r") as source, target.open("wb") as output:
+                    shutil.copyfileobj(source, output)
+
+        _validate_database(staged_db)
+        safety_backup = create_backup()
+
+        if db.FILES_DIR.exists():
+            os.replace(str(db.FILES_DIR), str(old_files))
+            moved_old_files = True
+        if db.DB_PATH.exists():
+            os.replace(str(db.DB_PATH), str(old_db))
+            moved_old_db = True
+
+        db.FILES_DIR.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(str(staged_files), str(db.FILES_DIR))
+        installed_files = True
+        os.replace(str(staged_db), str(db.DB_PATH))
+        installed_db = True
+
+        # Удаляем прежние данные только после успешной установки обоих компонентов.
+        if old_files.exists():
+            shutil.rmtree(old_files)
+        if old_db.exists():
+            old_db.unlink()
+        db.init_db()
+        return {"safety_backup": safety_backup, "files_count": manifest["files_count"],
+                "created_at": manifest.get("created_at")}
+    except Exception:
+        # Если установка прервалась, возвращаем прежнюю пару БД + папка документов.
+        if installed_db and db.DB_PATH.exists():
+            db.DB_PATH.unlink()
+        if installed_files and db.FILES_DIR.exists():
+            shutil.rmtree(db.FILES_DIR, ignore_errors=True)
+        if moved_old_files and old_files.exists():
+            os.replace(str(old_files), str(db.FILES_DIR))
+        if moved_old_db and old_db.exists():
+            os.replace(str(old_db), str(db.DB_PATH))
+        raise
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+        # Не удаляем old_* здесь: при редкой ошибке отката они нужны для ручного восстановления.
