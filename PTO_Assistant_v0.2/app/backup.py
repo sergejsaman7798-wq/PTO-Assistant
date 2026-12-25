@@ -24,6 +24,30 @@ def _sha256(path):
     return digest.hexdigest()
 
 
+def _validate_document_files(database_path, files_root):
+    """Проверяет, что каждый документ БД имеет файл внутри дерева файлов объекта."""
+    root = db.FILES_DIR.resolve()
+    files_root = Path(files_root)
+    con = sqlite3.connect(str(database_path))
+    try:
+        rows = con.execute("SELECT id, stored_path FROM documents").fetchall()
+    finally:
+        con.close()
+
+    for document_id, stored_path in rows:
+        try:
+            relative = Path(stored_path).resolve().relative_to(root)
+        except (OSError, ValueError):
+            raise ValueError(
+                f"Документ №{document_id} ссылается на файл вне папки документов."
+            )
+        candidate = files_root / relative
+        if not candidate.is_file():
+            raise ValueError(
+                f"Файл документа №{document_id} отсутствует в резервной копии: {relative}"
+            )
+
+
 def create_backup():
     """Создаёт ZIP-снимок БД и всех файлов объектов; исходные данные не перемещаются."""
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
@@ -42,6 +66,8 @@ def create_backup():
         finally:
             target.close()
             source.close()
+
+        _validate_document_files(temp_db, db.FILES_DIR)
 
         entries = []
         with zipfile.ZipFile(temp_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
@@ -167,6 +193,7 @@ def restore_backup(archive_path):
                     shutil.copyfileobj(source, output)
 
         _validate_database(staged_db)
+        _validate_document_files(staged_db, staged_files)
         safety_backup = create_backup()
 
         if db.FILES_DIR.exists():
