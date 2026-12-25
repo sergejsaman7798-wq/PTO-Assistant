@@ -6,20 +6,11 @@
 from decimal import Decimal, InvalidOperation
 import re
 
-
 class KS2ParseError(ValueError):
     """Ошибка входных данных парсера КС-2."""
 
-
 _NUMBER_RE = re.compile(r"^[+-]?(?:\d{1,3}(?:[ \u00a0]\d{3})+|\d+)(?:[,.]\d+)?$")
-_CODE_RE = re.compile(r"^\d+(?:[.\-/]\d+)*$")
-_HEADER_TERMS = {
-    "code": ("шифр", "код", "номер позиции", "№ п/п", "№"),
-    "description": ("наименование", "вид работ", "работы"),
-    "unit": ("ед. изм", "ед изм", "единица измерения", "единица"),
-    "quantity": ("количество", "объем", "объём"),
-}
-
+_CODE_RE = re.compile(r"^(?:\d+(?:[.\-/]\d+)+|[A-Za-zА-Яа-яЁё]+[-/]\d+(?:[.\-/]\d+)*)$")
 
 def parse_quantity(value):
     """Разбирает только однозначную положительную запись количества."""
@@ -36,10 +27,8 @@ def parse_quantity(value):
         return None
     return format(number.normalize(), "f")
 
-
 def _norm(value):
     return " ".join(re.findall(r"[0-9a-zа-яё]+", str(value or "").casefold()))
-
 
 def _header_map(cells):
     normalized = [_norm(cell) for cell in cells]
@@ -57,11 +46,9 @@ def _header_map(cells):
                 break
     return result if {"description", "unit", "quantity"}.issubset(result) else None
 
-
 def _cell(cells, mapping, field):
     index = mapping.get(field)
     return cells[index].strip() if index is not None and index < len(cells) else ""
-
 
 def _match_item(code, description, unit, contract_items):
     if not contract_items:
@@ -88,7 +75,6 @@ def _match_item(code, description, unit, contract_items):
     if len(exact_description) > 1:
         return {"suggested_item_id": None, "match": "ambiguous_description", "match_reason": "Найдено несколько одинаковых позиций договора."}
     return {"suggested_item_id": None, "match": "no_match", "match_reason": "Надёжного точного совпадения с позицией договора нет."}
-
 
 def parse_ks2_segments(segments, source_document_id, contract_items=None):
     """Возвращает только структурно распознанные строки, без записи в БД."""
