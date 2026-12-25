@@ -190,7 +190,7 @@ def extract_document(path):
                 sample = stream.read(8192)
                 stream.seek(0)
                 try:
-                    dialect = csv.Sniffer().sniff(sample, delimiters=",;\\t|")
+                    dialect = csv.Sniffer().sniff(sample, delimiters=",;\t|")
                 except csv.Error:
                     dialect = csv.excel
                 for number, row in enumerate(csv.reader(stream, dialect), 1):
