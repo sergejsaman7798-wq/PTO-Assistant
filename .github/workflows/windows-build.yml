@@ -25,6 +25,10 @@ jobs:
           pip install -r PTO_Assistant_v0.2/requirements.txt
           pip install pyinstaller
 
+      - name: Run document storage tests
+        run: |
+          python -m unittest discover -s PTO_Assistant_v0.2/tests -v
+
       - name: Build application
         run: |
           cd PTO_Assistant_v0.2
