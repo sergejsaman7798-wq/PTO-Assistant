@@ -82,6 +82,15 @@ class VersionAndBackupTests(unittest.TestCase):
         self.assertTrue(Path(result["safety_backup"]).is_file())
         self.assertEqual(result["files_count"], 1)
 
+    def test_backup_rejects_database_document_with_missing_file(self):
+        source = self.root / "missing-after-registration.pdf"
+        source.write_bytes(b"registered document")
+        saved = document_storage.store_document(self.project_id, source, self.target)
+        Path(saved["stored_path"]).unlink()
+
+        with self.assertRaisesRegex(ValueError, "отсутствует в резервной копии"):
+            backup.create_backup()
+
     def test_invalid_archive_does_not_change_current_data(self):
         archive_path = backup.create_backup()
         db.add_project("Оставить без изменений")
