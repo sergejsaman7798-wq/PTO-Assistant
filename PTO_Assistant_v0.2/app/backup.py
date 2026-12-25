@@ -14,6 +14,7 @@ from . import database as db
 
 BACKUP_DIR = db.APP_DIR / "Резервные копии"
 DATABASE_MEMBER = "database/pto_assistant.sqlite3"
+PORTABLE_FILES_PREFIX = "__PTO_FILES_ROOT__/"
 
 
 def _sha256(path):
@@ -24,9 +25,24 @@ def _sha256(path):
     return digest.hexdigest()
 
 
+def _portable_relative_path(stored_path):
+    """Возвращает безопасный путь документа относительно корня файлов объекта."""
+    if isinstance(stored_path, str) and stored_path.startswith(PORTABLE_FILES_PREFIX):
+        name = stored_path[len(PORTABLE_FILES_PREFIX):]
+        relative = PurePosixPath(name)
+        if (not name or chr(92) in name or relative.is_absolute()
+                or any(part in ("", ".", "..") for part in relative.parts)):
+            raise ValueError("В резервной копии обнаружен недопустимый путь документа.")
+        return Path(*relative.parts)
+
+    try:
+        return Path(stored_path).resolve().relative_to(db.FILES_DIR.resolve())
+    except (OSError, ValueError, TypeError):
+        raise ValueError("Документ ссылается на файл вне папки документов.")
+
+
 def _validate_document_files(database_path, files_root):
     """Проверяет, что каждый документ БД имеет файл внутри дерева файлов объекта."""
-    root = db.FILES_DIR.resolve()
     files_root = Path(files_root)
     con = sqlite3.connect(str(database_path))
     try:
@@ -36,16 +52,56 @@ def _validate_document_files(database_path, files_root):
 
     for document_id, stored_path in rows:
         try:
-            relative = Path(stored_path).resolve().relative_to(root)
-        except (OSError, ValueError):
+            relative = _portable_relative_path(stored_path)
+        except ValueError as exc:
             raise ValueError(
                 f"Документ №{document_id} ссылается на файл вне папки документов."
-            )
+            ) from exc
         candidate = files_root / relative
         if not candidate.is_file():
             raise ValueError(
                 f"Файл документа №{document_id} отсутствует в резервной копии: {relative}"
             )
+
+
+def _make_database_paths_portable(database_path):
+    """Заменяет абсолютные пути в снимке БД на пути относительно папки файлов."""
+    con = sqlite3.connect(str(database_path))
+    try:
+        rows = con.execute("SELECT id, stored_path FROM documents").fetchall()
+        for document_id, stored_path in rows:
+            relative = _portable_relative_path(stored_path)
+            con.execute(
+                "UPDATE documents SET stored_path=? WHERE id=?",
+                (PORTABLE_FILES_PREFIX + relative.as_posix(), document_id),
+            )
+        con.commit()
+    finally:
+        con.close()
+
+
+def _restore_database_paths(database_path):
+    """Привязывает переносимые пути архива к папке файлов на этом компьютере."""
+    root = db.FILES_DIR.resolve()
+    con = sqlite3.connect(str(database_path))
+    try:
+        rows = con.execute("SELECT id, stored_path FROM documents").fetchall()
+        for document_id, stored_path in rows:
+            if not (isinstance(stored_path, str) and stored_path.startswith(PORTABLE_FILES_PREFIX)):
+                continue
+            relative = _portable_relative_path(stored_path)
+            destination = (root / relative).resolve()
+            try:
+                destination.relative_to(root)
+            except ValueError as exc:
+                raise ValueError("Путь документа выходит за пределы папки объектов.") from exc
+            con.execute(
+                "UPDATE documents SET stored_path=? WHERE id=?",
+                (str(destination), document_id),
+            )
+        con.commit()
+    finally:
+        con.close()
 
 
 def create_backup():
@@ -68,6 +124,7 @@ def create_backup():
             source.close()
 
         _validate_document_files(temp_db, db.FILES_DIR)
+        _make_database_paths_portable(temp_db)
 
         entries = []
         with zipfile.ZipFile(temp_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
@@ -194,6 +251,8 @@ def restore_backup(archive_path):
 
         _validate_database(staged_db)
         _validate_document_files(staged_db, staged_files)
+        _restore_database_paths(staged_db)
+        _validate_database(staged_db)
         safety_backup = create_backup()
 
         if db.FILES_DIR.exists():
