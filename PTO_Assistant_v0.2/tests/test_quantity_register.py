@@ -83,6 +83,21 @@ class QuantityRegisterTests(unittest.TestCase):
         with self.assertRaisesRegex(qr.DuplicateQuantityLineError, "уже добавлена"):
             qr.add_monthly_line(*args)
 
+    def test_same_source_line_cannot_be_reused_in_another_month(self):
+        jan = qr.create_monthly_report(
+            self.contract_id, "2026-01", "КС-2-01", self.ks2_doc_1
+        )
+        feb = qr.create_monthly_report(
+            self.contract_id, "2026-02", "КС-2-02", self.ks2_doc_2
+        )
+        source_args = (
+            self.item_id, "10", self.ks2_doc_1, "таблица 1, строка 3",
+            "Объём 10 м3",
+        )
+        qr.add_monthly_line(jan, *source_args)
+        with self.assertRaisesRegex(qr.DuplicateQuantityLineError, "уже учтена"):
+            qr.add_monthly_line(feb, *source_args)
+
     def test_report_from_another_contract_cannot_use_item(self):
         other_contract = qr.create_contract(
             self.project_id, "ДОГ-002", "Другой договор", self.contract_doc
