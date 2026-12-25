@@ -4,11 +4,12 @@ from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QListWidget, QListWidgetItem, QStackedWidget, QLineEdit, QTextEdit,
     QFormLayout, QMessageBox, QFileDialog, QTableWidget, QTableWidgetItem,
-    QSplitter, QComboBox, QGroupBox
+    QSplitter, QComboBox, QGroupBox, QInputDialog
 )
 from . import database as db
 from . import document_storage
 from . import backup
+from . import document_processing
 
 SAMPLES = [
     ("Договор и дополнительные соглашения", "Загрузи договор, приложения, сметы и дополнительные соглашения. Проверь состав и редакции."),
@@ -126,9 +127,12 @@ class MainWindow(QMainWindow):
         self.project_label = QLabel("Объект не выбран"); self.project_label.setStyleSheet("font-weight:700;font-size:13pt;")
         add_doc = QPushButton("+ Добавить документы"); add_doc.clicked.connect(self.add_documents)
         history_btn = QPushButton("История версий"); history_btn.clicked.connect(self.show_document_history)
+        index_btn = QPushButton("Извлечь текст"); index_btn.clicked.connect(self.index_selected_document)
+        search_btn = QPushButton("Поиск по тексту"); search_btn.clicked.connect(self.search_project_content)
         backup_btn = QPushButton("Создать резервную копию"); backup_btn.clicked.connect(self.create_backup)
         restore_btn = QPushButton("Восстановить из копии"); restore_btn.clicked.connect(self.restore_backup)
-        top.addWidget(self.project_label,1); top.addWidget(history_btn); top.addWidget(backup_btn); top.addWidget(restore_btn); top.addWidget(add_doc)
+        top.addWidget(self.project_label,1); top.addWidget(index_btn); top.addWidget(search_btn)
+        top.addWidget(history_btn); top.addWidget(backup_btn); top.addWidget(restore_btn); top.addWidget(add_doc)
         bl.addLayout(top)
         self.doc_table = QTableWidget(0,6)
         self.doc_table.setHorizontalHeaderLabels(["Файл","Версия","Категория","Добавлен","Размер","Путь хранения"])
@@ -298,6 +302,47 @@ class MainWindow(QMainWindow):
             messages.append("Не удалось добавить:\n" + "\n".join(errors))
         if messages:
             QMessageBox.information(self, "Результат добавления", "\n\n".join(messages))
+
+    def index_selected_document(self):
+        row = self.doc_table.currentRow()
+        if row < 0:
+            QMessageBox.information(self, "Извлечение текста", "Сначала выбери документ в таблице.")
+            return
+        item = self.doc_table.item(row, 0)
+        document_id = item.data(Qt.UserRole) if item else None
+        try:
+            result = document_processing.index_document(document_id)
+            QMessageBox.information(
+                self, "Текст извлечён",
+                f"Документ: {result['name']}\nФрагментов добавлено в поиск: {result['segments']}"
+            )
+        except Exception as exc:
+            QMessageBox.warning(self, "Не удалось извлечь текст", str(exc))
+
+    def search_project_content(self):
+        if not self.current_project_id:
+            QMessageBox.information(self, "Поиск", "Сначала открой объект.")
+            return
+        query, accepted = QInputDialog.getText(self, "Поиск по документам", "Что найти?")
+        if not accepted or not query.strip():
+            return
+        try:
+            matches = document_processing.search_project_documents(self.current_project_id, query)
+            if not matches:
+                QMessageBox.information(
+                    self, "Результаты поиска",
+                    "Совпадений нет. Если документы ещё не индексировались, выбери файл и нажми «Извлечь текст»."
+                )
+                return
+            lines = []
+            for match in matches:
+                lines.append(
+                    f"{match['original_name']} — {match['locator']}\n{match['text'][:700]}"
+                )
+            text = "\n\n".join(lines)
+            QMessageBox.information(self, f"Найдено фрагментов: {len(matches)}", text[:12000])
+        except Exception as exc:
+            QMessageBox.warning(self, "Ошибка поиска", str(exc))
 
     def save_note(self):
         body = self.note_edit.toPlainText().strip()
