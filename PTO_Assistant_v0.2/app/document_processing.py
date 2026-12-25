@@ -23,6 +23,23 @@ def _segment(locator, text):
     return None
 
 
+def _pdf_table_segments(page_number, tables):
+    """Преобразует найденные pdfplumber таблицы в строки с адресом ячейки."""
+    segments = []
+    for table_number, table in enumerate(tables or [], 1):
+        for row_number, row in enumerate(table or [], 1):
+            values = [str(value).strip() if value is not None else "" for value in row]
+            if not any(values):
+                continue
+            item = _segment(
+                f"страница {page_number}, таблица {table_number}, строка {row_number}",
+                " | ".join(values),
+            )
+            if item:
+                segments.append(item)
+    return segments
+
+
 
 def _tesseract_paths():
     """Находит движок OCR и языковые данные в комплекте приложения или системе."""
@@ -127,26 +144,35 @@ def extract_document(path):
     try:
         if ext == ".pdf":
             from pypdf import PdfReader
+            import pdfplumber
             reader = PdfReader(str(source))
             pdf_document = None
             try:
-                for number, page in enumerate(reader.pages, 1):
-                    page_text = page.extract_text() or ""
-                    if not page_text.strip():
-                        try:
-                            if pdf_document is None:
-                                import pypdfium2 as pdfium
-                                pdf_document = pdfium.PdfDocument(str(source))
-                            page_text = _ocr_pdf_page(pdf_document[number - 1])
-                        except DocumentProcessingError:
-                            raise
-                        except Exception as exc:
-                            raise DocumentProcessingError(
-                                f"Не удалось выполнить OCR страницы {number}: {exc}"
-                            ) from exc
-                    item = _segment(f"страница {number}", page_text)
-                    if item:
-                        result.append(item)
+                with pdfplumber.open(str(source)) as layout_pdf:
+                    for number, page in enumerate(reader.pages, 1):
+                        page_text = page.extract_text() or ""
+                        if not page_text.strip():
+                            try:
+                                if pdf_document is None:
+                                    import pypdfium2 as pdfium
+                                    pdf_document = pdfium.PdfDocument(str(source))
+                                page_text = _ocr_pdf_page(pdf_document[number - 1])
+                            except DocumentProcessingError:
+                                raise
+                            except Exception as exc:
+                                raise DocumentProcessingError(
+                                    f"Не удалось выполнить OCR страницы {number}: {exc}"
+                                ) from exc
+                        item = _segment(f"страница {number}", page_text)
+                        if item:
+                            result.append(item)
+
+                        # Отдельно извлекаем структуру таблиц из текстового PDF.
+                        # OCR-страницы сюда не попадают: без реальных границ ячеек
+                        # автоматическое выделение колонок было бы ненадёжным.
+                        if number <= len(layout_pdf.pages):
+                            tables = layout_pdf.pages[number - 1].extract_tables()
+                            result.extend(_pdf_table_segments(number, tables))
             finally:
                 if pdf_document is not None:
                     pdf_document.close()
