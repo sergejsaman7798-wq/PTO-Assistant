@@ -50,7 +50,7 @@ jobs:
       - name: Build application
         run: |
           cd PTO_Assistant_v0.2
-          pyinstaller --noconfirm --clean --windowed --name "ПТО-АССИСТЕНТ" --collect-all PySide6 --add-data "C:\Program Files\Tesseract-OCR;Tesseract-OCR" main.py
+          pyinstaller --noconfirm --clean --windowed --name "ПТО-АССИСТЕНТ" --collect-all PySide6 --collect-all pypdfium2_raw --collect-all pytesseract --add-data "C:\Program Files\Tesseract-OCR;Tesseract-OCR" main.py
 
       - name: Install Inno Setup
         run: choco install innosetup -y
