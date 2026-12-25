@@ -90,10 +90,10 @@ def parse_ks2_segments(segments, source_document_id, contract_items=None):
             continue
         # XLSX/CSV extractors often return one row per segment. Keep the
         # column map between rows, but reset it for a new sheet/table.
-        group = re.sub(r",\\s*строка\\s+\\d+$", "", locator, flags=re.IGNORECASE)
-        if group == locator and re.fullmatch(r"строка\\s+\\d+", locator, flags=re.IGNORECASE):
+        group = re.sub(r",\s*строка\s+\d+$", "", locator, flags=re.IGNORECASE)
+        if group == locator and re.fullmatch(r"строка\s+\d+", locator, flags=re.IGNORECASE):
             group = "default"
-        lines = text.splitlines() if "\\n" in text else [text]
+        lines = text.splitlines() if "\n" in text else [text]
         for line in lines:
             cells = [part.strip() for part in line.split("|")]
             if len(cells) < 3:
