@@ -1,5 +1,4 @@
 from pathlib import Path
-import shutil
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
@@ -8,6 +7,7 @@ from PySide6.QtWidgets import (
     QSplitter, QComboBox, QGroupBox
 )
 from . import database as db
+from . import document_storage
 
 SAMPLES = [
     ("Договор и дополнительные соглашения", "Загрузи договор, приложения, сметы и дополнительные соглашения. Проверь состав и редакции."),
@@ -126,8 +126,8 @@ class MainWindow(QMainWindow):
         add_doc = QPushButton("+ Добавить документы"); add_doc.clicked.connect(self.add_documents)
         top.addWidget(self.project_label,1); top.addWidget(add_doc)
         bl.addLayout(top)
-        self.doc_table = QTableWidget(0,4)
-        self.doc_table.setHorizontalHeaderLabels(["Файл","Категория","Добавлен","Путь хранения"])
+        self.doc_table = QTableWidget(0,5)
+        self.doc_table.setHorizontalHeaderLabels(["Файл","Категория","Добавлен","Размер","Путь хранения"])
         self.doc_table.horizontalHeader().setStretchLastSection(True)
         self.doc_table.setEditTriggers(QTableWidget.NoEditTriggers)
         bl.addWidget(self.doc_table,1)
@@ -172,7 +172,6 @@ class MainWindow(QMainWindow):
         return item.data(Qt.UserRole) if item else None
 
     def create_project(self):
-        dialog = QWidget()
         from PySide6.QtWidgets import QDialog, QDialogButtonBox
         dlg = QDialog(self); dlg.setWindowTitle("Новый строительный объект"); dlg.resize(460,300)
         form = QFormLayout(dlg)
@@ -203,10 +202,21 @@ class MainWindow(QMainWindow):
     def refresh_documents(self):
         rows = db.list_documents(self.current_project_id)
         self.doc_table.setRowCount(len(rows))
-        for i,r in enumerate(rows):
-            vals = [r["original_name"],r["category"],r["added_at"],r["stored_path"]]
-            for j,v in enumerate(vals): self.doc_table.setItem(i,j,QTableWidgetItem(str(v)))
+        for i, r in enumerate(rows):
+            size = r["file_size"]
+            size_text = self._format_size(size) if size is not None else "—"
+            vals = [r["original_name"], r["category"], r["added_at"], size_text, r["stored_path"]]
+            for j, value in enumerate(vals):
+                self.doc_table.setItem(i,j,QTableWidgetItem(str(value)))
         self.doc_table.resizeColumnsToContents()
+
+    @staticmethod
+    def _format_size(size):
+        value = float(size)
+        for unit in ("Б", "КБ", "МБ", "ГБ"):
+            if value < 1024 or unit == "ГБ":
+                return f"{value:.1f} {unit}" if unit != "Б" else f"{int(value)} Б"
+            value /= 1024
 
     def add_documents(self):
         if not self.current_project_id:
@@ -216,15 +226,25 @@ class MainWindow(QMainWindow):
         project = next(r for r in db.list_projects() if r["id"] == self.current_project_id)
         safe = "".join(c if c.isalnum() or c in " -_." else "_" for c in project["name"]).strip() or f"object_{self.current_project_id}"
         target_dir = db.FILES_DIR / f"{self.current_project_id}_{safe}"
-        target_dir.mkdir(parents=True,exist_ok=True)
+        added, duplicates, errors = 0, [], []
         for src in paths:
-            srcp = Path(src)
-            dest = target_dir / srcp.name
-            if dest.exists():
-                dest = target_dir / f"{srcp.stem}_{len(list(target_dir.iterdir()))}{srcp.suffix}"
-            shutil.copy2(srcp,dest)
-            db.add_document(self.current_project_id,srcp.name,dest)
+            try:
+                document_storage.store_document(self.current_project_id, src, target_dir)
+                added += 1
+            except document_storage.DuplicateDocumentError:
+                duplicates.append(Path(src).name)
+            except Exception as exc:
+                errors.append(f"{Path(src).name}: {exc}")
         self.refresh_documents()
+        messages = []
+        if added:
+            messages.append(f"Добавлено файлов: {added}.")
+        if duplicates:
+            messages.append("Повторные файлы пропущены:\n" + "\n".join(duplicates))
+        if errors:
+            messages.append("Не удалось добавить:\n" + "\n".join(errors))
+        if messages:
+            QMessageBox.information(self, "Результат добавления", "\n\n".join(messages))
 
     def save_note(self):
         body = self.note_edit.toPlainText().strip()
