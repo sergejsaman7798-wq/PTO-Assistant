@@ -11,6 +11,7 @@ from . import document_storage
 from . import backup
 from . import document_processing
 from . import project_analysis
+from . import quantity_register
 
 SAMPLES = [
     ("Договор и дополнительные соглашения", "Загрузи договор, приложения, сметы и дополнительные соглашения. Проверь состав и редакции."),
@@ -127,6 +128,7 @@ class MainWindow(QMainWindow):
         top = QHBoxLayout()
         self.project_label = QLabel("Объект не выбран"); self.project_label.setStyleSheet("font-weight:700;font-size:13pt;")
         add_doc = QPushButton("+ Добавить документы"); add_doc.clicked.connect(self.add_documents)
+        quantity_btn = QPushButton("Реестр объёмов"); quantity_btn.clicked.connect(self.open_quantity_register)
         history_btn = QPushButton("История версий"); history_btn.clicked.connect(self.show_document_history)
         index_btn = QPushButton("Извлечь текст"); index_btn.clicked.connect(self.index_selected_document)
         search_btn = QPushButton("Поиск по тексту"); search_btn.clicked.connect(self.search_project_content)
@@ -135,7 +137,7 @@ class MainWindow(QMainWindow):
         backup_btn = QPushButton("Создать резервную копию"); backup_btn.clicked.connect(self.create_backup)
         restore_btn = QPushButton("Восстановить из копии"); restore_btn.clicked.connect(self.restore_backup)
         top.addWidget(self.project_label,1); top.addWidget(index_btn); top.addWidget(search_btn); top.addWidget(analyze_btn); top.addWidget(profile_btn)
-        top.addWidget(history_btn); top.addWidget(backup_btn); top.addWidget(restore_btn); top.addWidget(add_doc)
+        top.addWidget(history_btn); top.addWidget(backup_btn); top.addWidget(restore_btn); top.addWidget(quantity_btn); top.addWidget(add_doc)
         bl.addLayout(top)
         self.doc_table = QTableWidget(0,6)
         self.doc_table.setHorizontalHeaderLabels(["Файл","Версия","Категория","Добавлен","Размер","Путь хранения"])
@@ -237,6 +239,281 @@ class MainWindow(QMainWindow):
         for number, version in enumerate(versions, 1):
             lines.append("Версия " + str(number) + " • " + version["added_at"] + chr(10) + version["stored_path"])
         QMessageBox.information(self, "История версий документа", (chr(10) + chr(10)).join(lines))
+
+    def open_quantity_register(self):
+        """Рабочее окно договорных и месячных объёмов текущего объекта."""
+        if not self.current_project_id:
+            QMessageBox.information(self, "Реестр объёмов", "Сначала открой строительный объект.")
+            return
+
+        from PySide6.QtWidgets import QDialog, QDialogButtonBox, QHeaderView
+
+        documents = db.list_documents(self.current_project_id)
+        if not documents:
+            QMessageBox.information(
+                self, "Реестр объёмов",
+                "Сначала добавь в карточку объекта договор/смету и месячные КС-2."
+            )
+            return
+
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Реестр договорных и месячных объёмов")
+        dlg.resize(1050, 650)
+        layout = QVBoxLayout(dlg)
+
+        intro = QLabel(
+            "В накопительный итог включаются только подтверждённые отчёты. "
+            "Все строки должны иметь источник и место в документе."
+        )
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+
+        contract_bar = QHBoxLayout()
+        contract_bar.addWidget(QLabel("Договор:"))
+        contract_combo = QComboBox()
+        contract_bar.addWidget(contract_combo, 1)
+        add_contract_btn = QPushButton("+ Договор")
+        add_item_btn = QPushButton("+ Позиция договора")
+        contract_bar.addWidget(add_contract_btn)
+        contract_bar.addWidget(add_item_btn)
+        layout.addLayout(contract_bar)
+
+        report_bar = QHBoxLayout()
+        report_bar.addWidget(QLabel("Месячный отчёт:"))
+        report_combo = QComboBox()
+        report_bar.addWidget(report_combo, 1)
+        add_report_btn = QPushButton("+ КС-2 / отчёт")
+        add_line_btn = QPushButton("+ Строка объёма")
+        approve_btn = QPushButton("Подтвердить")
+        reject_btn = QPushButton("Отклонить")
+        report_bar.addWidget(add_report_btn)
+        report_bar.addWidget(add_line_btn)
+        report_bar.addWidget(approve_btn)
+        report_bar.addWidget(reject_btn)
+        layout.addLayout(report_bar)
+
+        table = QTableWidget(0, 8)
+        table.setHorizontalHeaderLabels([
+            "Шифр", "Наименование", "Ед.", "По договору",
+            "Подтверждено", "Черновики", "Остаток", "Статус"
+        ])
+        table.setEditTriggers(QTableWidget.NoEditTriggers)
+        table.setSelectionBehavior(QTableWidget.SelectRows)
+        table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+        table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        layout.addWidget(table, 1)
+
+        source_options = [
+            (f"{row['original_name']} (ID {row['id']})", row["id"])
+            for row in documents
+        ]
+
+        def choose_source(title):
+            labels = [x[0] for x in source_options]
+            selected, ok = QInputDialog.getItem(dlg, title, "Исходный документ:", labels, 0, False)
+            if not ok:
+                return None
+            return source_options[labels.index(selected)][1]
+
+        def selected_contract_id():
+            return contract_combo.currentData()
+
+        def selected_report_id():
+            return report_combo.currentData()
+
+        def refresh():
+            contracts = quantity_register.list_contracts(self.current_project_id)
+            current = selected_contract_id()
+            contract_combo.blockSignals(True)
+            contract_combo.clear()
+            for contract in contracts:
+                contract_combo.addItem(
+                    f"{contract['contract_number']} — {contract['title']} ({contract['item_count']} поз.)",
+                    contract["id"],
+                )
+            if current is not None:
+                index = contract_combo.findData(current)
+                if index >= 0:
+                    contract_combo.setCurrentIndex(index)
+            contract_combo.blockSignals(False)
+
+            contract_id = selected_contract_id()
+            report_combo.clear()
+            table.setRowCount(0)
+            if contract_id is None:
+                return
+            register = quantity_register.get_contract_register(contract_id)
+            for report in register["reports"]:
+                status = {"draft": "Черновик", "approved": "Подтверждён", "rejected": "Отклонён"}.get(report["status"], report["status"])
+                report_combo.addItem(
+                    f"{report['period']} • {report['report_number']} • {status}",
+                    report["id"],
+                )
+            for row_index, item in enumerate(register["items"]):
+                table.insertRow(row_index)
+                status = "ПРЕВЫШЕНИЕ ДОГОВОРА" if item["over_contract"] else "В норме"
+                values = [
+                    item["item_code"], item["description"], item["unit"],
+                    item["contract_quantity"], item["approved_quantity"],
+                    item["draft_quantity"], item["remaining_quantity"], status
+                ]
+                for column, value in enumerate(values):
+                    cell = QTableWidgetItem(str(value))
+                    if column == 7 and item["over_contract"]:
+                        cell.setForeground(Qt.red)
+                    table.setItem(row_index, column, cell)
+            table.resizeRowsToContents()
+
+        def add_contract():
+            number, ok = QInputDialog.getText(dlg, "Новый договор", "Номер договора:")
+            if not ok or not number.strip():
+                return
+            title, ok = QInputDialog.getText(dlg, "Новый договор", "Наименование договора:")
+            if not ok or not title.strip():
+                return
+            source_id = choose_source("Источник договора / сметы")
+            if source_id is None:
+                return
+            try:
+                contract_id = quantity_register.create_contract(
+                    self.current_project_id, number, title, source_id
+                )
+                refresh()
+                index = contract_combo.findData(contract_id)
+                if index >= 0:
+                    contract_combo.setCurrentIndex(index)
+            except Exception as exc:
+                QMessageBox.warning(dlg, "Не удалось создать договор", str(exc))
+
+        def add_item():
+            contract_id = selected_contract_id()
+            if contract_id is None:
+                QMessageBox.information(dlg, "Позиция договора", "Сначала создай или выбери договор.")
+                return
+            prompts = [
+                ("Шифр позиции", "Например 1.1"),
+                ("Наименование работ", "Наименование по договору/смете"),
+                ("Единица измерения", "Например м3"),
+                ("Договорное количество", "Положительное число, например 125.5"),
+                ("Место в документе", "Например лист 4, таблица 2, строка 7"),
+                ("Фрагмент-основание", "Краткая выдержка из договора/сметы"),
+            ]
+            values = []
+            for title, label in prompts:
+                value, ok = QInputDialog.getText(dlg, title, label)
+                if not ok or not value.strip():
+                    return
+                values.append(value.strip())
+            source_id = choose_source("Документ-основание позиции")
+            if source_id is None:
+                return
+            try:
+                quantity_register.add_contract_item(
+                    contract_id, values[0], values[1], values[2], values[3],
+                    source_id, values[4], values[5]
+                )
+                refresh()
+            except Exception as exc:
+                QMessageBox.warning(dlg, "Не удалось добавить позицию", str(exc))
+
+        def add_report():
+            contract_id = selected_contract_id()
+            if contract_id is None:
+                QMessageBox.information(dlg, "Месячный отчёт", "Сначала создай или выбери договор.")
+                return
+            period, ok = QInputDialog.getText(dlg, "Новый месячный отчёт", "Период в формате ГГГГ-ММ:")
+            if not ok or not period.strip():
+                return
+            number, ok = QInputDialog.getText(dlg, "Новый месячный отчёт", "Номер КС-2 / отчёта:")
+            if not ok or not number.strip():
+                return
+            source_id = choose_source("Исходный файл КС-2")
+            if source_id is None:
+                return
+            try:
+                quantity_register.create_monthly_report(contract_id, period, number, source_id)
+                refresh()
+            except Exception as exc:
+                QMessageBox.warning(dlg, "Не удалось создать отчёт", str(exc))
+
+        def add_line():
+            report_id = selected_report_id()
+            contract_id = selected_contract_id()
+            if report_id is None or contract_id is None:
+                QMessageBox.information(dlg, "Строка объёма", "Сначала создай и выбери месячный отчёт.")
+                return
+            register = quantity_register.get_contract_register(contract_id)
+            report = next((r for r in register["reports"] if r["id"] == report_id), None)
+            if report is None or report["status"] != "draft":
+                QMessageBox.information(dlg, "Строка объёма", "Добавлять строки можно только в черновик.")
+                return
+            if not register["items"]:
+                QMessageBox.information(dlg, "Строка объёма", "Сначала добавь позицию договора.")
+                return
+            labels = [
+                f"{item['item_code']} — {item['description']} ({item['unit']})"
+                for item in register["items"]
+            ]
+            selected, ok = QInputDialog.getItem(dlg, "Позиция договора", "К какой позиции отнести объём?", labels, 0, False)
+            if not ok:
+                return
+            item = register["items"][labels.index(selected)]
+            quantity, ok = QInputDialog.getText(dlg, "Месячный объём", "Количество по проверенной строке КС-2:")
+            if not ok or not quantity.strip():
+                return
+            locator, ok = QInputDialog.getText(dlg, "Источник объёма", "Место в КС-2 (страница/таблица/строка):")
+            if not ok or not locator.strip():
+                return
+            evidence, ok = QInputDialog.getText(dlg, "Основание объёма", "Краткая выдержка из строки КС-2:")
+            if not ok or not evidence.strip():
+                return
+            source_id = choose_source("Документ-источник месячного объёма")
+            if source_id is None:
+                return
+            try:
+                quantity_register.add_monthly_line(
+                    report_id, item["item_id"], quantity, source_id, locator, evidence
+                )
+                refresh()
+            except Exception as exc:
+                QMessageBox.warning(dlg, "Не удалось добавить объём", str(exc))
+
+        def change_report_status(approve):
+            report_id = selected_report_id()
+            if report_id is None:
+                QMessageBox.information(dlg, "Статус отчёта", "Выбери месячный отчёт.")
+                return
+            answer = QMessageBox.question(
+                dlg, "Подтверждение" if approve else "Отклонение",
+                "Подтвердить отчёт? Его объёмы попадут в накопительный итог."
+                if approve else "Отклонить черновик? Его объёмы не попадут в накопительный итог.",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No
+            )
+            if answer != QMessageBox.Yes:
+                return
+            try:
+                if approve:
+                    quantity_register.approve_monthly_report(report_id)
+                else:
+                    quantity_register.reject_monthly_report(report_id)
+                refresh()
+            except Exception as exc:
+                QMessageBox.warning(dlg, "Не удалось изменить статус", str(exc))
+
+        contract_combo.currentIndexChanged.connect(refresh)
+        add_contract_btn.clicked.connect(add_contract)
+        add_item_btn.clicked.connect(add_item)
+        add_report_btn.clicked.connect(add_report)
+        add_line_btn.clicked.connect(add_line)
+        approve_btn.clicked.connect(lambda: change_report_status(True))
+        reject_btn.clicked.connect(lambda: change_report_status(False))
+
+        close_buttons = QDialogButtonBox(QDialogButtonBox.Close)
+        close_buttons.rejected.connect(dlg.reject)
+        close_buttons.accepted.connect(dlg.accept)
+        layout.addWidget(close_buttons)
+        refresh()
+        dlg.exec()
 
     def create_backup(self):
         try:
