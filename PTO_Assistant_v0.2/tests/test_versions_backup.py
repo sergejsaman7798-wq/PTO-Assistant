@@ -3,6 +3,7 @@ import sys
 import tempfile
 import unittest
 import zipfile
+from unittest import mock
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -81,6 +82,24 @@ class VersionAndBackupTests(unittest.TestCase):
         self.assertFalse(extra.exists())
         self.assertTrue(Path(result["safety_backup"]).is_file())
         self.assertEqual(result["files_count"], 1)
+
+    def test_backup_rejects_document_omitted_during_archive_creation(self):
+        source = self.root / "document.pdf"
+        source.write_bytes(b"registered document")
+        document_storage.store_document(self.project_id, source, self.target)
+
+        original_write = zipfile.ZipFile.write
+
+        def omit_document_file(archive, filename, arcname=None, compress_type=None, compresslevel=None):
+            if arcname and str(arcname).startswith("files/"):
+                return None
+            return original_write(
+                archive, filename, arcname, compress_type, compresslevel
+            )
+
+        with mock.patch.object(zipfile.ZipFile, "write", autospec=True, side_effect=omit_document_file):
+            with self.assertRaisesRegex(ValueError, "отсутствует в резервной копии"):
+                backup.create_backup()
 
     def test_backup_rejects_database_document_with_missing_file(self):
         source = self.root / "missing-after-registration.pdf"
