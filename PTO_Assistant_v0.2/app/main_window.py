@@ -247,7 +247,7 @@ class MainWindow(QMainWindow):
         answer = QMessageBox.warning(
             self, "Подтверждение восстановления",
             "Текущая база и папка документов будут заменены данными из выбранной копии. "
-            "Перед заменой программа автоматически создаст дополнительную резервную копию текущих данных.\\n\\n"
+            "Перед заменой программа автоматически создаст дополнительную резервную копию текущих данных.\n\n"
             "Продолжить восстановление?",
             QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
         if answer != QMessageBox.Yes:
@@ -259,8 +259,8 @@ class MainWindow(QMainWindow):
             self.pages.setCurrentIndex(0)
             QMessageBox.information(
                 self, "Восстановление завершено",
-                "Данные успешно восстановлены.\\nФайлов объектов: " + str(result["files_count"]) +
-                "\\n\\nПредварительная копия текущих данных сохранена здесь:\\n" + str(result["safety_backup"]))
+                "Данные успешно восстановлены.\nФайлов объектов: " + str(result["files_count"]) +
+                "\n\nПредварительная копия текущих данных сохранена здесь:\n" + str(result["safety_backup"]))
         except Exception as exc:
             QMessageBox.critical(self, "Не удалось восстановить данные", str(exc))
     @staticmethod
