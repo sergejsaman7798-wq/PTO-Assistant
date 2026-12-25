@@ -91,6 +91,61 @@ class VersionAndBackupTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "отсутствует в резервной копии"):
             backup.create_backup()
 
+    def test_restore_rejects_database_reference_to_missing_archived_file(self):
+        import hashlib
+        import sqlite3
+
+        source = self.root / "valid-document.pdf"
+        source.write_bytes(b"valid current document")
+        saved = document_storage.store_document(self.project_id, source, self.target)
+        original_archive = backup.create_backup()
+
+        with zipfile.ZipFile(original_archive, "r") as original:
+            items = {name: original.read(name) for name in original.namelist()}
+
+        database_path = self.root / "modified.sqlite3"
+        database_path.write_bytes(items["database/pto_assistant.sqlite3"])
+        con = sqlite3.connect(database_path)
+        try:
+            missing_path = self.target / "file-missing-from-archive.pdf"
+            con.execute(
+                "UPDATE documents SET stored_path=? WHERE id=?",
+                (str(missing_path), saved["id"]),
+            )
+            con.commit()
+        finally:
+            con.close()
+
+        database_bytes = database_path.read_bytes()
+        items["database/pto_assistant.sqlite3"] = database_bytes
+        manifest = json.loads(items["manifest.json"])
+        database_entry = next(
+            item for item in manifest["entries"]
+            if item["path"] == "database/pto_assistant.sqlite3"
+        )
+        database_entry["sha256"] = hashlib.sha256(database_bytes).hexdigest()
+        database_entry["size"] = len(database_bytes)
+        items["manifest.json"] = json.dumps(
+            manifest, ensure_ascii=False, indent=2
+        ).encode("utf-8")
+
+        broken_reference_archive = backup.BACKUP_DIR / "missing-document-reference.zip"
+        with zipfile.ZipFile(
+            broken_reference_archive, "w", compression=zipfile.ZIP_DEFLATED
+        ) as output:
+            for name, data in items.items():
+                output.writestr(name, data)
+
+        with self.assertRaisesRegex(ValueError, "отсутствует в резервной копии"):
+            backup.restore_backup(broken_reference_archive)
+
+        self.assertEqual(
+            [row["name"] for row in db.list_projects()],
+            ["Тестовый объект"],
+        )
+        self.assertTrue(Path(saved["stored_path"]).is_file())
+        self.assertEqual(Path(saved["stored_path"]).read_bytes(), b"valid current document")
+
     def test_invalid_archive_does_not_change_current_data(self):
         archive_path = backup.create_backup()
         db.add_project("Оставить без изменений")
