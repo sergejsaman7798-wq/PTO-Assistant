@@ -32,11 +32,26 @@ def analyze_segments(segments, filename=""):
     name = str(filename or "").casefold()
     doc_type = None
     matched_term = None
-    for label, terms in CLASSIFIERS.items():
-        term = next((t for t in terms if t.casefold() in name or t.casefold() in corpus), None)
-        if term:
-            doc_type, matched_term = label, term.casefold()
+    # Сначала определяем тип по самому раннему подтверждённому фрагменту,
+    # а не по порядку словаря классификаторов.
+    for part in segments:
+        lower = part["text"].casefold()
+        candidates = []
+        for label, terms in CLASSIFIERS.items():
+            for term in terms:
+                position = lower.find(term.casefold())
+                if position >= 0:
+                    candidates.append((position, -len(term), label, term.casefold()))
+        if candidates:
+            _, _, doc_type, matched_term = min(candidates)
             break
+    # Имя файла — только резервная подсказка, не доказательство для факта.
+    if doc_type is None:
+        for label, terms in CLASSIFIERS.items():
+            term = next((t for t in terms if t.casefold() in name), None)
+            if term:
+                doc_type, matched_term = label, term.casefold()
+                break
     facts = {"document_type": [], "project_codes": [], "axes": [], "elevations": [], "materials": [], "quantities": [], "work_types": []}
     seen_work = set()
     for part in segments:
@@ -44,7 +59,7 @@ def analyze_segments(segments, filename=""):
         locator = part["locator"]
         lower = source_text.casefold()
         if doc_type and not facts["document_type"]:
-            if matched_term in lower or matched_term in name:
+            if matched_term and matched_term in lower:
                 facts["document_type"].append(_fact(doc_type, locator, source_text, "medium"))
         for match in PROJECT_CODE.finditer(source_text):
             value = match.group(0).strip(" .,/")
