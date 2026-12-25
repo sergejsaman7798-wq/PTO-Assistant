@@ -118,7 +118,12 @@ def parse_ks2_segments(segments, source_document_id, contract_items=None):
             quantity = parse_quantity(quantity_raw)
             if not description or not unit or quantity is None:
                 continue
-            if _norm(description) in {"итого", "всего", "в том числе", "справочно"}:
+            description_key = _norm(description)
+            # Итоговые/справочные строки смет и КС-2 не являются объёмами работ.
+            if any(
+                description_key == label or description_key.startswith(label + " ")
+                for label in ("итого", "всего", "в том числе", "справочно")
+            ):
                 continue
             evidence = line.strip()
             key = (source_document_id, locator, evidence)
