@@ -128,8 +128,8 @@ class DocumentProcessingTests(unittest.TestCase):
         self.assertEqual(text, "Распознанная страница")
         self.assertEqual(recognize.call_count, 1)
 
-    def test_unsupported_format_reports_ocr_limitation(self):
-        path = self.docs_dir / "scan.jpg"
+    def test_unsupported_format_is_rejected(self):
+        path = self.docs_dir / "drawing.dwg"
         path.write_bytes(b"image")
         with self.assertRaises(document_processing.DocumentProcessingError):
             document_processing.extract_document(path)
