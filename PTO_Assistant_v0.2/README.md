@@ -33,5 +33,6 @@
 python -m venv .venv
 .\.venv\Scripts\activate
 pip install -r requirements.txt
+# Для запуска из исходников установи Tesseract OCR и модели rus/eng, затем добавь tesseract.exe в PATH.
 python main.py
 ```
