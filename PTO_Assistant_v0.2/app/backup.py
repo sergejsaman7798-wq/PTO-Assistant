@@ -31,8 +31,13 @@ def create_backup():
     try:
         if not db.DB_PATH.is_file():
             db.init_db()
-        with sqlite3.connect(str(db.DB_PATH)) as source, sqlite3.connect(str(temp_db)) as target:
+        source = sqlite3.connect(str(db.DB_PATH))
+        target = sqlite3.connect(str(temp_db))
+        try:
             source.backup(target)
+        finally:
+            target.close()
+            source.close()
 
         entries = []
         with zipfile.ZipFile(temp_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
