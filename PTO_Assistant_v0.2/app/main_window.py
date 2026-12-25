@@ -363,7 +363,7 @@ class MainWindow(QMainWindow):
                 "Не удалось обработать: " + str(len(profile["documents_failed"])),
             ]
             if profile["documents_failed"]:
-                lines.append("\\nПроблемные документы:")
+                lines.append("\nПроблемные документы:")
                 lines.extend("• " + item["name"] + ": " + item["error"] for item in profile["documents_failed"][:10])
             labels = {
                 "document_type": "Типы документов", "project_codes": "Шифры проекта",
@@ -373,12 +373,12 @@ class MainWindow(QMainWindow):
             for key, label in labels.items():
                 values = profile["facts"].get(key, [])
                 if values:
-                    lines.append("\\n" + label + ":")
+                    lines.append("\n" + label + ":")
                     for fact in values[:30]:
                         lines.append("• " + fact["value"] + " — " + fact["document_name"] +
                                      " [" + fact["source_locator"] + "; " + fact["confidence"] + "]")
-            lines.append("\\nАвтоматические совпадения требуют проверки инженером. Сведения не додумываются.")
-            QMessageBox.information(self, "Сводка по объекту", "\\n".join(lines)[:28000])
+            lines.append("\nАвтоматические совпадения требуют проверки инженером. Сведения не додумываются.")
+            QMessageBox.information(self, "Сводка по объекту", "\n".join(lines)[:28000])
         except Exception as exc:
             QMessageBox.warning(self, "Не удалось сформировать сводку", str(exc))
 
