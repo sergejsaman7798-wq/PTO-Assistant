@@ -8,7 +8,44 @@ sys.path.insert(0, str(ROOT))
 from app import document_processing, ks2_parser
 
 
+class FakePDFPage:
+    def __init__(self, default_tables=None, text_tables=None):
+        self.default_tables = default_tables or []
+        self.text_tables = text_tables or []
+        self.calls = []
+
+    def extract_tables(self, table_settings=None):
+        self.calls.append(table_settings)
+        return self.default_tables if table_settings is None else self.text_tables
+
+
 class PDFTableExtractionTests(unittest.TestCase):
+    def test_borderless_table_uses_text_strategy_fallback(self):
+        expected = [[
+            ["Шифр позиции", "Наименование работ", "Ед. изм.", "Количество"],
+            ["5.3.1", "Устройство покрытия", "м2", "45"],
+        ]]
+        page = FakePDFPage(default_tables=[], text_tables=expected)
+
+        tables = document_processing._extract_pdf_tables(page)
+        rows = ks2_parser.parse_ks2_segments(
+            document_processing._pdf_table_segments(2, tables), 503
+        )
+
+        self.assertEqual(len(page.calls), 2)
+        self.assertEqual(page.calls[1]["vertical_strategy"], "text")
+        self.assertEqual(rows[0]["item_code"], "5.3.1")
+        self.assertEqual(rows[0]["quantity"], "45")
+
+    def test_line_based_table_prevents_unneeded_text_fallback(self):
+        expected = [[["Код", "Наименование", "Ед.", "Количество"]]]
+        page = FakePDFPage(default_tables=expected, text_tables=[])
+
+        tables = document_processing._extract_pdf_tables(page)
+
+        self.assertEqual(tables, expected)
+        self.assertEqual(page.calls, [None])
+
     def test_pdf_table_rows_keep_page_table_and_row_locator(self):
         tables = [[
             ["Шифр позиции", "Наименование работ", "Ед. изм.", "Количество"],
