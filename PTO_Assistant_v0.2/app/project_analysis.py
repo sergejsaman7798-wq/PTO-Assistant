@@ -14,10 +14,10 @@ CLASSIFIERS = {
     "Паспорт / сертификат": ("сертификат соответствия", "паспорт качества", "паспорт изделия"),
     "Журнал работ": ("общий журнал работ", "журнал бетонных работ", "журнал производства работ"),
 }
-PROJECT_CODE = re.compile(r"(?<![А-ЯA-Z0-9])(?=[А-ЯA-Z0-9./_-]*[A-ZА-Я])(?=[А-ЯA-Z0-9./_-]*\\d)[А-ЯA-Z0-9][А-ЯA-Z0-9./_-]{3,}(?![А-ЯA-Z0-9])")
-AXIS = re.compile(r"(?i)(?:оси?\\s*)?\\b([А-ЯA-Z]{1,2}\\s*[-–]?\\s*\\d{1,3}(?:\\s*[-–:]\\s*[А-ЯA-ZА-Я]?\\d{1,3})?)\\b")
-ELEVATION = re.compile(r"(?i)(?:отм\\.?|отметка)\\s*([+−-]?\\d+(?:[.,]\\d+)?)")
-QUANTITY = re.compile(r"(?i)(\\d+(?:[.,]\\d+)?)\\s*(м3|м³|м2|м²|м.п\\.?|тн|т|кг|шт\\.?|компл\\.?)\\b")
+PROJECT_CODE = re.compile(r"(?<![А-ЯA-Z0-9])(?=[А-ЯA-Z0-9./_-]*[A-ZА-Я])(?=[А-ЯA-Z0-9./_-]*\d)[А-ЯA-Z0-9][А-ЯA-Z0-9./_-]{3,}(?![А-ЯA-Z0-9])")
+AXIS = re.compile(r"(?i)(?:оси?\s*)?\b([А-ЯA-Z]{1,2}\s*[-–]?\s*\d{1,3}(?:\s*[-–:]\s*[А-ЯA-ZА-Я]?\d{1,3})?)\b")
+ELEVATION = re.compile(r"(?i)(?:отм\.?|отметка)\s*([+−-]?\d+(?:[.,]\d+)?)")
+QUANTITY = re.compile(r"(?i)(\d+(?:[.,]\d+)?)\s*(м3|м³|м2|м²|м.п\.?|тн|т|кг|шт\.?|компл\.?)\b")
 MATERIAL_TERMS = ("бетон", "арматур", "кирпич", "раствор", "щебень", "песок", "гидроизоляц", "утеплител", "труба", "кабель", "сталь", "асфальтобетон")
 
 def _fact(value, locator, snippet, confidence):
@@ -47,7 +47,7 @@ def analyze_segments(segments, filename=""):
             if value and not any(x["value"] == value for x in facts["project_codes"]):
                 facts["project_codes"].append(_fact(value, locator, text, "medium"))
         for match in AXIS.finditer(text):
-            value = re.sub(r"\\s+", "", match.group(1)).upper()
+            value = re.sub(r"\s+", "", match.group(1)).upper()
             if not any(x["value"] == value for x in facts["axes"]):
                 facts["axes"].append(_fact(value, locator, text, "low"))
         for match in ELEVATION.finditer(text):
