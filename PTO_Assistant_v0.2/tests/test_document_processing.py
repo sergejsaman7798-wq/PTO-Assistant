@@ -124,6 +124,24 @@ class DocumentProcessingTests(unittest.TestCase):
         self.assertEqual(recognize.call_args.kwargs["lang"], "rus+eng")
         self.assertIn(str(tessdata), recognize.call_args.kwargs["config"])
 
+    def test_real_tesseract_ocr_when_engine_is_available(self):
+        from PIL import Image, ImageDraw
+        import pytesseract
+        try:
+            executable, tessdata = document_processing._tesseract_paths()
+            config = f'--tessdata-dir "{tessdata}"' if tessdata else ""
+            languages = pytesseract.get_languages(config=config)
+        except Exception as exc:
+            self.skipTest(f"Tesseract OCR is not installed: {exc}")
+        if "rus" not in languages or "eng" not in languages:
+            self.skipTest("Russian and English Tesseract models are required for integration test")
+        path = self.docs_dir / "ocr-smoke.png"
+        image = Image.new("RGB", (500, 100), "white")
+        ImageDraw.Draw(image).text((12, 25), "ACT 123", fill="black")
+        image.save(path)
+        recognized = document_processing._ocr_image(path).upper()
+        self.assertIn("123", recognized)
+
     def test_pdf_page_renderer_passes_bitmap_to_ocr(self):
         from PIL import Image
         class Bitmap:
