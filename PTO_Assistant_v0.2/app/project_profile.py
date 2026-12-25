@@ -31,15 +31,8 @@ def build_project_profile(project_id):
             result = project_analysis.analyze_document(document["id"])
             profile["documents_analyzed"] += 1
             facts = result.get("facts", {})
-            document_type = result.get("document_type")
-            if document_type and not facts.get("document_type"):
-                facts = dict(facts)
-                facts["document_type"] = [{
-                    "value": document_type,
-                    "source_locator": "тип не подтверждён фрагментом",
-                    "evidence": "",
-                    "confidence": "low",
-                }]
+            # Не превращаем классификационную подсказку в подтверждённый факт.
+            # Тип документа попадает в сводку только при наличии исходного фрагмента.
             for key in FACT_KEYS:
                 for fact in facts.get(key, []):
                     item = dict(fact)
