@@ -1,0 +1,86 @@
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJECT_ROOT))
+
+from app import database as db
+from app import document_processing
+
+
+class DocumentProcessingTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.old_values = (db.APP_DIR, db.FILES_DIR, db.DB_PATH)
+        db.APP_DIR = self.root / "app-data"
+        db.FILES_DIR = db.APP_DIR / "Файлы объектов"
+        db.DB_PATH = db.APP_DIR / "pto_assistant.sqlite3"
+        db.init_db()
+        self.project_id = db.add_project("Объект для анализа")
+        self.docs_dir = db.FILES_DIR / "project"
+        self.docs_dir.mkdir(parents=True)
+
+    def tearDown(self):
+        db.APP_DIR, db.FILES_DIR, db.DB_PATH = self.old_values
+        self.temp.cleanup()
+
+    def _add_document(self, path):
+        return db.add_document(self.project_id, path.name, path, file_extension=path.suffix)
+
+    def test_txt_extraction_keeps_line_locations(self):
+        path = self.docs_dir / "акт.txt"
+        path.write_text("Первый раздел\nАОСР на бетонные работы\n", encoding="utf-8")
+        parts = document_processing.extract_document(path)
+        self.assertEqual(parts[1]["locator"], "строка 2")
+        self.assertIn("АОСР", parts[1]["text"])
+
+    def test_docx_extracts_paragraphs_and_tables(self):
+        from docx import Document
+        path = self.docs_dir / "проект.docx"
+        doc = Document()
+        doc.add_paragraph("Шифр проекта ABC-123")
+        table = doc.add_table(rows=1, cols=2)
+        table.cell(0, 0).text = "Бетон"
+        table.cell(0, 1).text = "В25"
+        doc.save(path)
+        parts = document_processing.extract_document(path)
+        self.assertTrue(any("ABC-123" in part["text"] for part in parts))
+        self.assertTrue(any("Бетон" in part["text"] and "В25" in part["text"] for part in parts))
+
+    def test_xlsx_extracts_sheet_and_row(self):
+        from openpyxl import Workbook
+        path = self.docs_dir / "объёмы.xlsx"
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.title = "Ведомость"
+        sheet.append(["Наименование", "Количество"])
+        sheet.append(["Арматура А500С", 125.5])
+        workbook.save(path)
+        parts = document_processing.extract_document(path)
+        found = next(part for part in parts if "А500С" in part["text"])
+        self.assertEqual(found["locator"], "лист «Ведомость», строка 2")
+        self.assertIn("125.5", found["text"])
+
+    def test_index_and_project_search_return_source_location(self):
+        path = self.docs_dir / "акт.txt"
+        path.write_text("Скрытые работы: устройство монолитного фундамента", encoding="utf-8")
+        document_id = self._add_document(path)
+        result = document_processing.index_document(document_id)
+        self.assertEqual(result["segments"], 1)
+        matches = document_processing.search_project_documents(self.project_id, "монолитного фундамента")
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0]["original_name"], "акт.txt")
+        self.assertEqual(matches[0]["locator"], "строка 1")
+
+    def test_unsupported_format_reports_ocr_limitation(self):
+        path = self.docs_dir / "scan.jpg"
+        path.write_bytes(b"image")
+        with self.assertRaises(document_processing.DocumentProcessingError):
+            document_processing.extract_document(path)
+
+
+if __name__ == "__main__":
+    unittest.main()
