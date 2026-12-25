@@ -7,6 +7,7 @@ import shutil
 import sys
 
 from . import database as db
+from .ocr_table_extraction import rows_from_tesseract_data
 
 
 class DocumentProcessingError(Exception):
@@ -139,6 +140,33 @@ def _image_context(image):
     yield image
 
 
+def _ocr_pdf_table_segments(page, page_number):
+    """Восстанавливает кандидаты строк таблицы из координат OCR-слов сканированной страницы."""
+    try:
+        import pytesseract
+        executable, tessdata = _tesseract_paths()
+        pytesseract.pytesseract.tesseract_cmd = str(executable)
+        if tessdata:
+            os.environ["TESSDATA_PREFIX"] = str(tessdata)
+        languages = pytesseract.get_languages(config="")
+        if "rus" not in languages:
+            return []
+        language = "rus+eng" if "eng" in languages else "rus"
+        bitmap = page.render(scale=3.0)
+        with bitmap.to_pil() as image:
+            data = pytesseract.image_to_data(
+                image, lang=language, config="",
+                output_type=pytesseract.Output.DICT,
+            )
+        return rows_from_tesseract_data(data, page_number)
+    except DocumentProcessingError:
+        raise
+    except Exception as exc:
+        raise DocumentProcessingError(
+            f"Не удалось восстановить таблицу OCR на странице {page_number}: {exc}"
+        ) from exc
+
+
 def _ocr_pdf_page(page):
     """Преобразует страницу PDF в изображение и распознаёт её."""
     try:
@@ -179,6 +207,7 @@ def extract_document(path):
                                     import pypdfium2 as pdfium
                                     pdf_document = pdfium.PdfDocument(str(source))
                                 page_text = _ocr_pdf_page(pdf_document[number - 1])
+                                result.extend(_ocr_pdf_table_segments(pdf_document[number - 1], number))
                             except DocumentProcessingError:
                                 raise
                             except Exception as exc:
