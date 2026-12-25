@@ -129,6 +129,9 @@ class DocumentProcessingTests(unittest.TestCase):
         import pytesseract
         try:
             executable, tessdata = document_processing._tesseract_paths()
+            # A previous mocked OCR test may have left pytesseract's global
+            # executable pointed at a temporary fixture; restore the real engine.
+            pytesseract.pytesseract.tesseract_cmd = str(executable)
             config = f'--tessdata-dir "{tessdata}"' if tessdata else ""
             languages = pytesseract.get_languages(config=config)
         except Exception as exc:
