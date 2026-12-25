@@ -1,3 +1,4 @@
+import os
 import sys
 import tempfile
 import unittest
@@ -132,7 +133,9 @@ class DocumentProcessingTests(unittest.TestCase):
             # A previous mocked OCR test may have left pytesseract's global
             # executable pointed at a temporary fixture; restore the real engine.
             pytesseract.pytesseract.tesseract_cmd = str(executable)
-            config = f'--tessdata-dir "{tessdata}"' if tessdata else ""
+            if tessdata:
+                os.environ["TESSDATA_PREFIX"] = str(tessdata)
+            config = ""
             languages = pytesseract.get_languages(config=config)
         except Exception as exc:
             self.skipTest(f"Tesseract OCR is not installed: {exc}")
