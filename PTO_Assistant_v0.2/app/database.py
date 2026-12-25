@@ -58,6 +58,13 @@ def init_db():
             body TEXT NOT NULL,
             created_at TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS document_text (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+            locator TEXT NOT NULL,
+            text TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS ix_document_text_document ON document_text(document_id);
         """)
         # Миграция базы версии 0.2: существующие записи и файлы сохраняются.
         _ensure_column(con, "documents", "sha256", "TEXT")
