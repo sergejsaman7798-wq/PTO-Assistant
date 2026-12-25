@@ -146,6 +146,32 @@ class VersionAndBackupTests(unittest.TestCase):
         self.assertTrue(Path(saved["stored_path"]).is_file())
         self.assertEqual(Path(saved["stored_path"]).read_bytes(), b"valid current document")
 
+    def test_backup_restores_document_paths_on_another_computer(self):
+        source = self.root / "portable-document.pdf"
+        source.write_bytes(b"portable document content")
+        document_storage.store_document(self.project_id, source, self.target)
+        archive_path = backup.create_backup()
+
+        # Simulate restoring the archive under a different Windows user/profile.
+        new_app_dir = self.root / "second-computer" / "Documents" / "ПТО-АССИСТЕНТ"
+        db.APP_DIR = new_app_dir
+        db.FILES_DIR = new_app_dir / "Файлы объектов"
+        db.DB_PATH = new_app_dir / "pto_assistant.sqlite3"
+        backup.BACKUP_DIR = new_app_dir / "Резервные копии"
+        db.init_db()
+        db.add_project("Локальный объект")
+
+        backup.restore_backup(archive_path)
+
+        projects = db.list_projects()
+        self.assertEqual([row["name"] for row in projects], ["Тестовый объект"])
+        restored_documents = db.list_documents(self.project_id)
+        self.assertEqual(len(restored_documents), 1)
+        restored_path = Path(restored_documents[0]["stored_path"])
+        self.assertTrue(restored_path.is_file())
+        self.assertEqual(restored_path.read_bytes(), b"portable document content")
+        self.assertTrue(restored_path.resolve().is_relative_to(db.FILES_DIR.resolve()))
+
     def test_invalid_archive_does_not_change_current_data(self):
         archive_path = backup.create_backup()
         db.add_project("Оставить без изменений")
