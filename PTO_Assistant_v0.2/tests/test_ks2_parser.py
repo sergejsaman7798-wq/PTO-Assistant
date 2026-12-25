@@ -25,6 +25,35 @@ class KS2ParserTests(unittest.TestCase):
         self.assertEqual(row["status"], "needs_review")
         self.assertTrue(row["review_required"])
 
+    def test_keeps_header_between_spreadsheet_row_segments(self):
+        segments = [
+            {"locator": "лист «Объёмы», строка 1",
+             "text": "№ п/п | Шифр позиции | Наименование работ | Ед. изм. | Количество"},
+            {"locator": "лист «Объёмы», строка 2",
+             "text": "1 | 2.4.1 | Разработка грунта | м3 | 18,5"},
+            {"locator": "лист «Объёмы», строка 3",
+             "text": "2 | 2.4.2 | Обратная засыпка | м3 | 7"},
+        ]
+        rows = ks2_parser.parse_ks2_segments(segments, 21)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]["item_code"], "2.4.1")
+        self.assertEqual(rows[0]["description"], "Разработка грунта")
+        self.assertEqual(rows[1]["item_code"], "2.4.2")
+        self.assertEqual(rows[1]["quantity"], "7")
+
+    def test_resets_header_between_spreadsheet_sheets(self):
+        segments = [
+            {"locator": "лист «А», строка 1",
+             "text": "Шифр позиции | Наименование работ | Ед. изм. | Количество"},
+            {"locator": "лист «А», строка 2",
+             "text": "1.1 | Бетон | м3 | 10"},
+            {"locator": "лист «Б», строка 1",
+             "text": "1 | Текст не является шифром | м3 | 5"},
+        ]
+        rows = ks2_parser.parse_ks2_segments(segments, 22)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["item_code"], "1.1")
+
     def test_parses_simple_delimited_row_without_header(self):
         segments = [{"locator": "таблица 1, строка 8",
                      "text": "2.1 | Монтаж арматуры А500С | т | 12,75"}]
