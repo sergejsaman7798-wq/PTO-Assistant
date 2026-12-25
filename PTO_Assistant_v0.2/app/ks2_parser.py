@@ -109,12 +109,18 @@ def parse_ks2_segments(segments, source_document_id, contract_items=None):
                 unit = _cell(cells, header, "unit")
                 quantity_raw = _cell(cells, header, "quantity")
             else:
-                # Без заголовка допускается только явная табличная строка:
-                # шифр, наименование, единица, количество.
+                # Без заголовка допускается либо полная строка с шифром,
+                # либо трёхколоночная строка «наименование | ед. изм. | количество».
+                # Второй формат распространён в КС-2; сопоставление остаётся
+                # только предложением и требует ручной проверки.
                 code = cells[0] if _CODE_RE.fullmatch(cells[0]) else ""
-                if not code or len(cells) < 4:
+                if code and len(cells) >= 4:
+                    description, unit, quantity_raw = cells[1], cells[-2], cells[-1]
+                elif len(cells) == 3:
+                    code = ""
+                    description, unit, quantity_raw = cells
+                else:
                     continue
-                description, unit, quantity_raw = cells[1], cells[-2], cells[-1]
             quantity = parse_quantity(quantity_raw)
             if not description or not unit or quantity is None:
                 continue
