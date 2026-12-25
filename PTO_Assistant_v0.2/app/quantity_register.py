@@ -359,6 +359,25 @@ def get_contract_register(contract_id):
             "reports": [dict(row) for row in reports],
         }
 
+
+def list_monthly_lines(report_id):
+    """Возвращает строки выбранного отчёта для проверки и привязки к чертежам."""
+    ensure_schema()
+    with db.connect() as con:
+        rows = con.execute(
+            """SELECT l.id, l.report_id, l.contract_item_id, l.quantity,
+                      l.source_document_id, l.source_locator, l.evidence,
+                      l.created_at, i.item_code, i.description, i.unit,
+                      r.status AS report_status
+               FROM quantity_monthly_lines l
+               JOIN quantity_contract_items i ON i.id=l.contract_item_id
+               JOIN quantity_monthly_reports r ON r.id=l.report_id
+               WHERE l.report_id=?
+               ORDER BY l.id""",
+            (report_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
+
 def list_contracts(project_id):
     """Возвращает договоры выбранного объекта для интерфейса реестра."""
     ensure_schema()
