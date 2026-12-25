@@ -377,6 +377,26 @@ class MainWindow(QMainWindow):
                         cell.setForeground(QColor('red'))
                     table.setItem(row_index, column, cell)
             table.resizeRowsToContents()
+            update_report_actions()
+
+        def update_report_actions():
+            """Синхронизирует доступность действий со статусом выбранного отчёта."""
+            report_id = selected_report_id()
+            contract_id = selected_contract_id()
+            status = None
+            if report_id is not None and contract_id is not None:
+                register = quantity_register.get_contract_register(contract_id)
+                report = next(
+                    (item for item in register["reports"] if item["id"] == report_id),
+                    None,
+                )
+                status = report["status"] if report else None
+            is_draft = status == "draft"
+            add_line_btn.setEnabled(is_draft)
+            import_ks2_btn.setEnabled(is_draft)
+            approve_btn.setEnabled(is_draft)
+            reject_btn.setEnabled(is_draft)
+            drawing_reference_btn.setEnabled(report_id is not None)
 
         def add_contract():
             number, ok = QInputDialog.getText(dlg, "Новый договор", "Номер договора:")
@@ -765,6 +785,7 @@ class MainWindow(QMainWindow):
                 QMessageBox.warning(dlg, "Не удалось изменить статус", str(exc))
 
         contract_combo.currentIndexChanged.connect(refresh)
+        report_combo.currentIndexChanged.connect(update_report_actions)
         add_contract_btn.clicked.connect(add_contract)
         add_item_btn.clicked.connect(add_item)
         add_report_btn.clicked.connect(add_report)
