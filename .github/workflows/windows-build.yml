@@ -86,6 +86,41 @@ jobs:
           cd PTO_Assistant_v0.2
           iscc installer.iss
 
+      - name: Smoke test installed application
+        shell: pwsh
+        run: |
+          $setup = Join-Path $PWD "PTO_Assistant_v0.2\\Output\\ПТО-АССИСТЕНТ_Setup.exe"
+          $installDir = Join-Path $env:RUNNER_TEMP "PTO-Assistant-Smoke"
+          $installer = Start-Process -FilePath $setup -ArgumentList @("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DIR=$installDir") -Wait -PassThru
+          if ($installer.ExitCode -ne 0) {
+            throw "Installer exited with code $($installer.ExitCode)"
+          }
+
+          $appExe = Join-Path $installDir "ПТО-АССИСТЕНТ.exe"
+          $tesseract = Join-Path $installDir "Tesseract-OCR\\tesseract.exe"
+          $tessdata = Join-Path $installDir "Tesseract-OCR\\tessdata"
+          foreach ($required in @($appExe, $tesseract, (Join-Path $tessdata "rus.traineddata"), (Join-Path $tessdata "eng.traineddata"))) {
+            if (!(Test-Path $required -PathType Leaf)) {
+              throw "Installed package is missing required file: $required"
+            }
+          }
+
+          $env:TESSDATA_PREFIX = $tessdata
+          $languages = (& $tesseract --list-langs 2>&1 | Out-String)
+          if ($LASTEXITCODE -ne 0 -or $languages -notmatch "(?m)^rus\\s*$" -or $languages -notmatch "(?m)^eng\\s*$") {
+            throw "Installed Tesseract language check failed: $languages"
+          }
+
+          $env:QT_QPA_PLATFORM = "offscreen"
+          $app = Start-Process -FilePath $appExe -PassThru
+          Start-Sleep -Seconds 8
+          $app.Refresh()
+          if ($app.HasExited) {
+            throw "Installed application exited during startup with code $($app.ExitCode)"
+          }
+          Stop-Process -Id $app.Id -Force
+          Write-Host "Installed application startup and bundled Russian/English OCR checks passed."
+
       - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
