@@ -1,6 +1,9 @@
 """Извлечение текста из документов проекта и локальный поиск по содержимому."""
 from pathlib import Path
 import csv
+import os
+import shutil
+import sys
 
 from . import database as db
 
@@ -9,7 +12,7 @@ class DocumentProcessingError(Exception):
     """Понятная ошибка чтения или индексации документа."""
 
 
-SUPPORTED_FORMATS = {".pdf", ".docx", ".xlsx", ".txt", ".csv"}
+SUPPORTED_FORMATS = {".pdf", ".docx", ".xlsx", ".txt", ".csv", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"}
 
 
 def _segment(locator, text):
@@ -17,6 +20,90 @@ def _segment(locator, text):
     if value:
         return {"locator": str(locator), "text": value}
     return None
+
+
+
+def _tesseract_paths():
+    """Находит движок OCR и языковые данные в комплекте приложения или системе."""
+    candidates = []
+    configured = os.environ.get("TESSERACT_CMD")
+    if configured:
+        candidates.append(Path(configured))
+    if getattr(sys, "frozen", False):
+        candidates.extend([
+            Path(getattr(sys, "_MEIPASS", "")) / "Tesseract-OCR" / "tesseract.exe",
+            Path(sys.executable).parent / "Tesseract-OCR" / "tesseract.exe",
+        ])
+    candidates.extend([
+        Path(__file__).resolve().parents[1] / "Tesseract-OCR" / "tesseract.exe",
+        Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "Tesseract-OCR" / "tesseract.exe",
+    ])
+    executable = next((p for p in candidates if p.is_file()), None)
+    if executable is None:
+        located = shutil.which("tesseract")
+        executable = Path(located) if located else None
+
+    tessdata_candidates = []
+    configured_data = os.environ.get("TESSDATA_PREFIX")
+    if configured_data:
+        tessdata_candidates.append(Path(configured_data))
+    if executable:
+        tessdata_candidates.append(executable.parent / "tessdata")
+    if getattr(sys, "frozen", False):
+        tessdata_candidates.append(Path(getattr(sys, "_MEIPASS", "")) / "Tesseract-OCR" / "tessdata")
+    tessdata = next((p for p in tessdata_candidates if p.is_dir()), None)
+    if executable is None:
+        raise DocumentProcessingError(
+            "Движок OCR не найден. В комплекте программы он должен находиться в папке Tesseract-OCR."
+        )
+    return executable, tessdata
+
+
+def _ocr_image(image):
+    """Распознаёт изображение локально; языковые модели не загружаются из интернета."""
+    try:
+        import pytesseract
+        from PIL import Image, ImageOps
+        executable, tessdata = _tesseract_paths()
+        pytesseract.pytesseract.tesseract_cmd = str(executable)
+        with Image.open(image) if isinstance(image, (str, Path)) else _image_context(image) as opened:
+            prepared = ImageOps.exif_transpose(opened).convert("RGB")
+            languages = pytesseract.get_languages(config="")
+            if "rus" in languages and "eng" in languages:
+                language = "rus+eng"
+            elif "rus" in languages:
+                language = "rus"
+            elif "eng" in languages:
+                language = "eng"
+            else:
+                raise DocumentProcessingError(
+                    "Не найдены языковые модели OCR rus/eng. Добавьте rus.traineddata и eng.traineddata в tessdata."
+                )
+            config = f'--tessdata-dir "{tessdata}"' if tessdata else ""
+            return pytesseract.image_to_string(prepared, lang=language, config=config)
+    except DocumentProcessingError:
+        raise
+    except Exception as exc:
+        raise DocumentProcessingError(f"Ошибка локального OCR: {exc}") from exc
+
+
+from contextlib import contextmanager
+
+
+@contextmanager
+def _image_context(image):
+    yield image
+
+
+def _ocr_pdf_page(page):
+    """Преобразует страницу PDF в изображение и распознаёт её."""
+    try:
+        bitmap = page.render(scale=2.0)
+        return _ocr_image(bitmap.to_pil())
+    except DocumentProcessingError:
+        raise
+    except Exception as exc:
+        raise DocumentProcessingError(f"Не удалось распознать страницу PDF: {exc}") from exc
 
 
 def extract_document(path):
@@ -37,7 +124,22 @@ def extract_document(path):
             from pypdf import PdfReader
             reader = PdfReader(str(source))
             for number, page in enumerate(reader.pages, 1):
-                item = _segment(f"страница {number}", page.extract_text() or "")
+                page_text = page.extract_text() or ""
+                if not page_text.strip():
+                    try:
+                        import pypdfium2 as pdfium
+                        pdf_document = pdfium.PdfDocument(str(source))
+                        try:
+                            page_text = _ocr_pdf_page(pdf_document[number - 1])
+                        finally:
+                            pdf_document.close()
+                    except DocumentProcessingError:
+                        raise
+                    except Exception as exc:
+                        raise DocumentProcessingError(
+                            f"Не удалось выполнить OCR страницы {number}: {exc}"
+                        ) from exc
+                item = _segment(f"страница {number}", page_text)
                 if item:
                     result.append(item)
 
@@ -81,6 +183,11 @@ def extract_document(path):
                     item = _segment(f"строка {number}", " | ".join(row))
                     if item:
                         result.append(item)
+
+        elif ext in {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"}:
+            item = _segment("изображение", _ocr_image(source))
+            if item:
+                result.append(item)
 
     except DocumentProcessingError:
         raise
