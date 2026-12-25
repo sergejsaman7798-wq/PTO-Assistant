@@ -108,6 +108,21 @@ class KS2ParserTests(unittest.TestCase):
                              "3 | Итого | м3 | 100"}]
         self.assertEqual(ks2_parser.parse_ks2_segments(segments, 1), [])
 
+    def test_ignores_subtotal_and_informational_rows_with_suffixes(self):
+        segments = [{
+            "locator": "таблица 1, строка 1",
+            "text": "Шифр | Наименование работ | Ед. изм. | Количество\\n"
+                    "1.1 | Бетонная подготовка | м3 | 12\\n"
+                    " | Итого по разделу 1 | м3 | 12\\n"
+                    " | Всего по смете | м3 | 12\\n"
+                    " | В том числе материалы | т | 2\\n"
+                    " | Справочно по объекту | шт | 1",
+        }]
+        rows = ks2_parser.parse_ks2_segments(segments, 88)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["description"], "Бетонная подготовка")
+        self.assertEqual(rows[0]["quantity"], "12")
+
     def test_number_parser_accepts_decimal_comma_and_dot(self):
         self.assertEqual(ks2_parser.parse_quantity("1 234,50"), "1234.5")
         self.assertEqual(ks2_parser.parse_quantity("12.75"), "12.75")
