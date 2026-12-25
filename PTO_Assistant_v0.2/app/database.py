@@ -1,4 +1,5 @@
 from pathlib import Path
+from contextlib import contextmanager
 import sqlite3
 from datetime import datetime
 
@@ -7,13 +8,21 @@ FILES_DIR = APP_DIR / "Файлы объектов"
 DB_PATH = APP_DIR / "pto_assistant.sqlite3"
 
 
+@contextmanager
 def connect():
     APP_DIR.mkdir(parents=True, exist_ok=True)
     FILES_DIR.mkdir(parents=True, exist_ok=True)
     con = sqlite3.connect(DB_PATH)
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys = ON")
-    return con
+    try:
+        yield con
+        con.commit()
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.close()
 
 
 def _ensure_column(con, table, column, definition):
