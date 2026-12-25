@@ -1,5 +1,6 @@
 from pathlib import Path
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QListWidget, QListWidgetItem, QStackedWidget, QLineEdit, QTextEdit,
@@ -360,7 +361,7 @@ class MainWindow(QMainWindow):
                 for column, value in enumerate(values):
                     cell = QTableWidgetItem(str(value))
                     if column == 7 and item["over_contract"]:
-                        cell.setForeground(Qt.red)
+                        cell.setForeground(QColor('red'))
                     table.setItem(row_index, column, cell)
             table.resizeRowsToContents()
 
