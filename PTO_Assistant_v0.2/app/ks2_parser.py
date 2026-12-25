@@ -1,0 +1,149 @@
+"""Консервативный разбор строк КС-2 в кандидаты для проверки инженером.
+
+Парсер не утверждает объёмы и не записывает их в реестр. Он сохраняет
+исходный фрагмент и адрес источника; неоднозначные строки пропускает.
+"""
+from decimal import Decimal, InvalidOperation
+import re
+
+
+class KS2ParseError(ValueError):
+    """Ошибка входных данных парсера КС-2."""
+
+
+_NUMBER_RE = re.compile(r"^[+-]?(?:\d{1,3}(?:[ \u00a0]\d{3})+|\d+)(?:[,.]\d+)?$")
+_CODE_RE = re.compile(r"^\d+(?:[.\-/]\d+)*$")
+_HEADER_TERMS = {
+    "code": ("шифр", "код", "номер позиции", "№ п/п", "№"),
+    "description": ("наименование", "вид работ", "работы"),
+    "unit": ("ед. изм", "ед изм", "единица измерения", "единица"),
+    "quantity": ("количество", "объем", "объём"),
+}
+
+
+def parse_quantity(value):
+    """Разбирает только однозначную положительную запись количества."""
+    raw = str(value or "").strip().replace("\u00a0", " ")
+    raw = re.sub(r"\s+", " ", raw)
+    if not raw or not _NUMBER_RE.fullmatch(raw):
+        return None
+    normalized = raw.replace(" ", "").replace(",", ".")
+    try:
+        number = Decimal(normalized)
+    except InvalidOperation:
+        return None
+    if not number.is_finite() or number <= 0:
+        return None
+    return format(number.normalize(), "f")
+
+
+def _norm(value):
+    return " ".join(re.findall(r"[0-9a-zа-яё]+", str(value or "").casefold()))
+
+
+def _header_map(cells):
+    normalized = [_norm(cell) for cell in cells]
+    result = {}
+    aliases = {
+        "code": ("шифр", "код", "номер позиции", "п п", "№"),
+        "description": ("наименование", "вид работ", "работы"),
+        "unit": ("ед изм", "единица измерения", "единица"),
+        "quantity": ("количество", "объем", "объём"),
+    }
+    for field, terms in aliases.items():
+        for index, cell in enumerate(normalized):
+            if any(_norm(term) in cell for term in terms):
+                result[field] = index
+                break
+    return result if {"description", "unit", "quantity"}.issubset(result) else None
+
+
+def _cell(cells, mapping, field):
+    index = mapping.get(field)
+    return cells[index].strip() if index is not None and index < len(cells) else ""
+
+
+def _match_item(code, description, unit, contract_items):
+    if not contract_items:
+        return {"suggested_item_id": None, "match": "not_checked", "match_reason": "Позиции договора не переданы для сопоставления."}
+    code_key = _norm(code)
+    desc_key = _norm(description)
+    unit_key = _norm(unit)
+    exact_code = [item for item in contract_items if code_key and _norm(item.get("item_code")) == code_key]
+    if len(exact_code) == 1:
+        item = exact_code[0]
+        if _norm(item.get("unit")) == unit_key:
+            return {"suggested_item_id": item.get("item_id", item.get("id")), "match": "exact_code_and_unit", "match_reason": "Совпали шифр позиции и единица измерения; требуется подтверждение инженера."}
+        return {"suggested_item_id": None, "match": "unit_mismatch", "match_reason": "Шифр совпал, но единица измерения отличается."}
+    if len(exact_code) > 1:
+        return {"suggested_item_id": None, "match": "ambiguous_code", "match_reason": "Найдено несколько позиций договора с таким шифром."}
+    exact_description = [
+        item for item in contract_items
+        if desc_key and _norm(item.get("description")) == desc_key
+        and _norm(item.get("unit")) == unit_key
+    ]
+    if len(exact_description) == 1:
+        item = exact_description[0]
+        return {"suggested_item_id": item.get("item_id", item.get("id")), "match": "exact_description_and_unit", "match_reason": "Совпали наименование и единица измерения; требуется подтверждение инженера."}
+    if len(exact_description) > 1:
+        return {"suggested_item_id": None, "match": "ambiguous_description", "match_reason": "Найдено несколько одинаковых позиций договора."}
+    return {"suggested_item_id": None, "match": "no_match", "match_reason": "Надёжного точного совпадения с позицией договора нет."}
+
+
+def parse_ks2_segments(segments, source_document_id, contract_items=None):
+    """Возвращает только структурно распознанные строки, без записи в БД."""
+    if not source_document_id:
+        raise KS2ParseError("Не указан исходный документ КС-2.")
+    candidates = []
+    seen = set()
+    for segment in segments or []:
+        locator = str(segment.get("locator") or "").strip()
+        text = str(segment.get("text") or "")
+        if not locator or not text:
+            continue
+        lines = text.splitlines() if "\n" in text else [text]
+        header = None
+        for line in lines:
+            cells = [part.strip() for part in line.split("|")]
+            if len(cells) < 3:
+                continue
+            possible_header = _header_map(cells)
+            if possible_header:
+                header = possible_header
+                continue
+            if header:
+                code = _cell(cells, header, "code")
+                description = _cell(cells, header, "description")
+                unit = _cell(cells, header, "unit")
+                quantity_raw = _cell(cells, header, "quantity")
+            else:
+                # Без заголовка допускается только явная табличная строка:
+                # шифр, наименование, единица, количество.
+                code = cells[0] if _CODE_RE.fullmatch(cells[0]) else ""
+                if not code or len(cells) < 4:
+                    continue
+                description, unit, quantity_raw = cells[1], cells[-2], cells[-1]
+            quantity = parse_quantity(quantity_raw)
+            if not description or not unit or quantity is None:
+                continue
+            if _norm(description) in {"итого", "всего", "в том числе", "справочно"}:
+                continue
+            evidence = line.strip()
+            key = (source_document_id, locator, evidence)
+            if key in seen:
+                continue
+            seen.add(key)
+            candidate = {
+                "source_document_id": source_document_id,
+                "source_locator": locator,
+                "item_code": code,
+                "description": description,
+                "unit": unit,
+                "quantity": quantity,
+                "evidence": evidence,
+                "status": "needs_review",
+                "review_required": True,
+            }
+            candidate.update(_match_item(code, description, unit, contract_items))
+            candidates.append(candidate)
+    return candidates
