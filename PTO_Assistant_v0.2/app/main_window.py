@@ -131,9 +131,10 @@ class MainWindow(QMainWindow):
         index_btn = QPushButton("Извлечь текст"); index_btn.clicked.connect(self.index_selected_document)
         search_btn = QPushButton("Поиск по тексту"); search_btn.clicked.connect(self.search_project_content)
         analyze_btn = QPushButton("Анализ реквизитов"); analyze_btn.clicked.connect(self.analyze_selected_document)
+        profile_btn = QPushButton("Сводка по объекту"); profile_btn.clicked.connect(self.show_project_profile)
         backup_btn = QPushButton("Создать резервную копию"); backup_btn.clicked.connect(self.create_backup)
         restore_btn = QPushButton("Восстановить из копии"); restore_btn.clicked.connect(self.restore_backup)
-        top.addWidget(self.project_label,1); top.addWidget(index_btn); top.addWidget(search_btn); top.addWidget(analyze_btn)
+        top.addWidget(self.project_label,1); top.addWidget(index_btn); top.addWidget(search_btn); top.addWidget(analyze_btn); top.addWidget(profile_btn)
         top.addWidget(history_btn); top.addWidget(backup_btn); top.addWidget(restore_btn); top.addWidget(add_doc)
         bl.addLayout(top)
         self.doc_table = QTableWidget(0,6)
@@ -349,6 +350,37 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Результат анализа документа", "\n".join(lines)[:14000])
         except Exception as exc:
             QMessageBox.warning(self, "Не удалось проанализировать документ", str(exc))
+
+    def show_project_profile(self):
+        if not self.current_project_id:
+            QMessageBox.information(self, "Сводка по объекту", "Сначала открой объект.")
+            return
+        try:
+            from . import project_profile
+            profile = project_profile.build_project_profile(self.current_project_id)
+            lines = [
+                "Документов обработано: " + str(profile["documents_analyzed"]),
+                "Не удалось обработать: " + str(len(profile["documents_failed"])),
+            ]
+            if profile["documents_failed"]:
+                lines.append("\\nПроблемные документы:")
+                lines.extend("• " + item["name"] + ": " + item["error"] for item in profile["documents_failed"][:10])
+            labels = {
+                "document_type": "Типы документов", "project_codes": "Шифры проекта",
+                "axes": "Оси", "elevations": "Отметки", "materials": "Материалы",
+                "quantities": "Количество и единицы", "work_types": "Виды работ"
+            }
+            for key, label in labels.items():
+                values = profile["facts"].get(key, [])
+                if values:
+                    lines.append("\\n" + label + ":")
+                    for fact in values[:30]:
+                        lines.append("• " + fact["value"] + " — " + fact["document_name"] +
+                                     " [" + fact["source_locator"] + "; " + fact["confidence"] + "]")
+            lines.append("\\nАвтоматические совпадения требуют проверки инженером. Сведения не додумываются.")
+            QMessageBox.information(self, "Сводка по объекту", "\\n".join(lines)[:28000])
+        except Exception as exc:
+            QMessageBox.warning(self, "Не удалось сформировать сводку", str(exc))
 
     def search_project_content(self):
         if not self.current_project_id:
