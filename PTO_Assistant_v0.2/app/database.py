@@ -6,6 +6,7 @@ APP_DIR = Path.home() / "Documents" / "ПТО-АССИСТЕНТ"
 FILES_DIR = APP_DIR / "Файлы объектов"
 DB_PATH = APP_DIR / "pto_assistant.sqlite3"
 
+
 def connect():
     APP_DIR.mkdir(parents=True, exist_ok=True)
     FILES_DIR.mkdir(parents=True, exist_ok=True)
@@ -13,6 +14,13 @@ def connect():
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys = ON")
     return con
+
+
+def _ensure_column(con, table, column, definition):
+    columns = {row["name"] for row in con.execute(f"PRAGMA table_info({table})")}
+    if column not in columns:
+        con.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+
 
 def init_db():
     with connect() as con:
@@ -42,11 +50,23 @@ def init_db():
             created_at TEXT NOT NULL
         );
         """)
+        # Миграция базы версии 0.2: существующие записи и файлы сохраняются.
+        _ensure_column(con, "documents", "sha256", "TEXT")
+        _ensure_column(con, "documents", "file_size", "INTEGER")
+        _ensure_column(con, "documents", "file_extension", "TEXT")
+        _ensure_column(con, "documents", "source_modified_at", "TEXT")
+        _ensure_column(con, "documents", "mime_type", "TEXT")
+        con.execute("""
+            CREATE UNIQUE INDEX IF NOT EXISTS ux_documents_project_sha256
+            ON documents(project_id, sha256) WHERE sha256 IS NOT NULL
+        """)
         con.commit()
+
 
 def list_projects():
     with connect() as con:
         return con.execute("SELECT * FROM projects ORDER BY id DESC").fetchall()
+
 
 def add_project(name, customer="", contractor="", address="", section=""):
     with connect() as con:
@@ -57,28 +77,51 @@ def add_project(name, customer="", contractor="", address="", section=""):
         con.commit()
         return cur.lastrowid
 
+
 def delete_project(project_id):
     with connect() as con:
         con.execute("DELETE FROM projects WHERE id=?", (project_id,))
         con.commit()
 
+
 def list_documents(project_id):
     with connect() as con:
         return con.execute("SELECT * FROM documents WHERE project_id=? ORDER BY id DESC", (project_id,)).fetchall()
 
-def add_document(project_id, original_name, stored_path, category="Не классифицирован"):
+
+def find_document_by_hash(project_id, sha256):
     with connect() as con:
-        con.execute(
-            "INSERT INTO documents(project_id,original_name,stored_path,category,added_at) VALUES(?,?,?,?,?)",
-            (project_id, original_name, str(stored_path), category, datetime.now().isoformat(timespec="seconds"))
+        return con.execute(
+            "SELECT * FROM documents WHERE project_id=? AND sha256=? LIMIT 1",
+            (project_id, sha256)
+        ).fetchone()
+
+
+def add_document(project_id, original_name, stored_path, category="Не классифицирован",
+                 sha256=None, file_size=None, file_extension=None,
+                 source_modified_at=None, mime_type=None):
+    with connect() as con:
+        cur = con.execute(
+            """INSERT INTO documents(
+                project_id,original_name,stored_path,category,added_at,
+                sha256,file_size,file_extension,source_modified_at,mime_type
+            ) VALUES(?,?,?,?,?,?,?,?,?,?)""",
+            (
+                project_id, original_name, str(stored_path), category,
+                datetime.now().isoformat(timespec="seconds"), sha256,
+                file_size, file_extension, source_modified_at, mime_type
+            )
         )
         con.commit()
+        return cur.lastrowid
+
 
 def add_note(project_id, body):
     with connect() as con:
         con.execute("INSERT INTO notes(project_id,body,created_at) VALUES(?,?,?)",
                     (project_id, body, datetime.now().isoformat(timespec="seconds")))
         con.commit()
+
 
 def list_notes(project_id):
     with connect() as con:
