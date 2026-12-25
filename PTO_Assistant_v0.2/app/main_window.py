@@ -278,7 +278,7 @@ class MainWindow(QMainWindow):
     def add_documents(self):
         if not self.current_project_id:
             QMessageBox.information(self,"Выбор объекта","Сначала открой объект."); return
-        paths,_ = QFileDialog.getOpenFileNames(self,"Добавить документы","","Документы (*.pdf *.doc *.docx *.xls *.xlsx *.jpg *.jpeg *.png *.tif *.tiff);;Все файлы (*.*)")
+        paths,_ = QFileDialog.getOpenFileNames(self,"Добавить документы","","Документы (*.pdf *.doc *.docx *.xls *.xlsx *.txt *.csv *.jpg *.jpeg *.png *.tif *.tiff);;Все файлы (*.*)")
         if not paths: return
         project = next(r for r in db.list_projects() if r["id"] == self.current_project_id)
         safe = "".join(c if c.isalnum() or c in " -_." else "_" for c in project["name"]).strip() or f"object_{self.current_project_id}"
