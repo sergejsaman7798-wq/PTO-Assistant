@@ -201,7 +201,8 @@ def extract_document(path):
                 with pdfplumber.open(str(source)) as layout_pdf:
                     for number, page in enumerate(reader.pages, 1):
                         page_text = page.extract_text() or ""
-                        if not page_text.strip():
+                        is_scanned_page = not page_text.strip()
+                        if is_scanned_page:
                             try:
                                 if pdf_document is None:
                                     import pypdfium2 as pdfium
@@ -218,10 +219,10 @@ def extract_document(path):
                         if item:
                             result.append(item)
 
-                        # Отдельно извлекаем структуру таблиц из текстового PDF.
-                        # OCR-страницы сюда не попадают: без реальных границ ячеек
-                        # автоматическое выделение колонок было бы ненадёжным.
-                        if number <= len(layout_pdf.pages):
+                        # Таблицы pdfplumber извлекаются только из текстовых PDF.
+                        # Для сканов используем отдельное восстановление строк по
+                        # координатам OCR-слов, не смешивая два способа извлечения.
+                        if not is_scanned_page and number <= len(layout_pdf.pages):
                             tables = _extract_pdf_tables(layout_pdf.pages[number - 1])
                             result.extend(_pdf_table_segments(number, tables))
             finally:
