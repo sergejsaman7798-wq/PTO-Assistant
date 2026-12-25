@@ -66,7 +66,8 @@ def _ocr_image(image):
         from PIL import Image, ImageOps
         executable, tessdata = _tesseract_paths()
         pytesseract.pytesseract.tesseract_cmd = str(executable)
-        with Image.open(image) if isinstance(image, (str, Path)) else _image_context(image) as opened:
+        image_context = Image.open(image) if isinstance(image, (str, Path)) else _image_context(image)
+        with image_context as opened:
             prepared = ImageOps.exif_transpose(opened).convert("RGB")
             languages = pytesseract.get_languages(config="")
             if "rus" in languages and "eng" in languages:
