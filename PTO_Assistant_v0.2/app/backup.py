@@ -80,7 +80,7 @@ def create_backup():
 
 def _safe_member_path(name):
     """Проверяет имя ZIP-элемента до записи на диск."""
-    if not isinstance(name, str) or not name or "\\\\" in name:
+    if not isinstance(name, str) or not name or chr(92) in name:
         raise ValueError("В архиве обнаружено недопустимое имя файла.")
     path = PurePosixPath(name)
     if path.is_absolute() or any(part in ("", ".", "..") for part in path.parts):
@@ -182,12 +182,19 @@ def restore_backup(archive_path):
         os.replace(str(staged_db), str(db.DB_PATH))
         installed_db = True
 
-        # Удаляем прежние данные только после успешной установки обоих компонентов.
-        if old_files.exists():
-            shutil.rmtree(old_files)
-        if old_db.exists():
-            old_db.unlink()
+        # Проверяем, что новая база открывается, прежде чем очищать прежние данные.
         db.init_db()
+        # Очистка старого снимка не должна превращать успешное восстановление в ошибку.
+        if old_files.exists():
+            try:
+                shutil.rmtree(old_files)
+            except OSError:
+                pass
+        if old_db.exists():
+            try:
+                old_db.unlink()
+            except OSError:
+                pass
         return {"safety_backup": safety_backup, "files_count": manifest["files_count"],
                 "created_at": manifest.get("created_at")}
     except Exception:
