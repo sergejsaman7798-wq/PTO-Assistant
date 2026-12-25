@@ -66,7 +66,7 @@ class DocumentStorageTests(unittest.TestCase):
         two = document_storage.store_document(self.project_id, second, self.target)
 
         self.assertNotEqual(one["stored_path"], two["stored_path"])
-        self.assertTrue(Path(two["stored_path"]).name.startswith("акт_2"))
+        self.assertTrue(Path(two["stored_path"]).name.startswith("акт_v2"))
 
     def test_database_failure_rolls_back_copied_file(self):
         source = self.root / "rollback.pdf"
