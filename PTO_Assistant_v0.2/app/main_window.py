@@ -14,6 +14,7 @@ from . import document_processing
 from . import project_analysis
 from . import quantity_register
 from . import ks2_parser
+from . import drawing_references
 
 SAMPLES = [
     ("Договор и дополнительные соглашения", "Загрузи договор, приложения, сметы и дополнительные соглашения. Проверь состав и редакции."),
@@ -287,11 +288,13 @@ class MainWindow(QMainWindow):
         add_report_btn = QPushButton("+ КС-2 / отчёт")
         add_line_btn = QPushButton("+ Строка объёма")
         import_ks2_btn = QPushButton("Импорт строк КС-2")
+        drawing_reference_btn = QPushButton("Привязка к чертежу")
         approve_btn = QPushButton("Подтвердить")
         reject_btn = QPushButton("Отклонить")
         report_bar.addWidget(add_report_btn)
         report_bar.addWidget(add_line_btn)
         report_bar.addWidget(import_ks2_btn)
+        report_bar.addWidget(drawing_reference_btn)
         report_bar.addWidget(approve_btn)
         report_bar.addWidget(reject_btn)
         layout.addLayout(report_bar)
@@ -618,6 +621,127 @@ class MainWindow(QMainWindow):
                     summary += f"\\nИ ещё ошибок: {len(errors) - 12}."
             QMessageBox.information(dlg, "Результат импорта КС-2", summary)
 
+        def manage_drawing_reference():
+            report_id = selected_report_id()
+            if report_id is None:
+                QMessageBox.information(dlg, "Привязка к чертежу", "Сначала выбери месячный отчёт.")
+                return
+            try:
+                lines = quantity_register.list_monthly_lines(report_id)
+            except Exception as exc:
+                QMessageBox.warning(dlg, "Привязка к чертежу", str(exc))
+                return
+            if not lines:
+                QMessageBox.information(dlg, "Привязка к чертежу", "В выбранном отчёте пока нет строк объёмов.")
+                return
+            line_labels = [
+                f"{line['item_code']} — {line['description']} | {line['quantity']} {line['unit']} | {line['source_locator']}"
+                for line in lines
+            ]
+            selected, ok = QInputDialog.getItem(
+                dlg, "Строка объёма", "Выбери строку для привязки:", line_labels, 0, False
+            )
+            if not ok:
+                return
+            line = lines[line_labels.index(selected)]
+            try:
+                references = drawing_references.list_references(line["id"])
+            except Exception as exc:
+                QMessageBox.warning(dlg, "Привязка к чертежу", str(exc))
+                return
+
+            pending = [ref for ref in references if ref["status"] == "needs_review"]
+            if pending:
+                actions = ["Добавить новую привязку", "Подтвердить существующую", "Отклонить существующую"]
+                action, accepted = QInputDialog.getItem(
+                    dlg, "Привязки к чертежу",
+                    f"Для строки уже есть привязки: {len(references)}. Выбери действие:",
+                    actions, 0, False
+                )
+                if not accepted:
+                    return
+                if action != actions[0]:
+                    labels = [
+                        f"{ref['drawing_name']} — {ref['drawing_locator']} — {ref['fact_value']}"
+                        for ref in pending
+                    ]
+                    chosen, accepted = QInputDialog.getItem(
+                        dlg, "Проверка привязки", "Выбери привязку для проверки:", labels, 0, False
+                    )
+                    if not accepted:
+                        return
+                    reference = pending[labels.index(chosen)]
+                    decision = "confirmed" if action == actions[1] else "rejected"
+                    try:
+                        drawing_references.review_reference(reference["id"], decision)
+                        QMessageBox.information(
+                            dlg, "Решение сохранено",
+                            "Привязка подтверждена инженером." if decision == "confirmed"
+                            else "Привязка отклонена."
+                        )
+                    except Exception as exc:
+                        QMessageBox.warning(dlg, "Не удалось проверить привязку", str(exc))
+                    return
+
+            drawing_labels = [
+                f"{row['original_name']} (ID {row['id']})"
+                for row in documents
+                if str(row["file_extension"] or "").lower() in (".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp")
+            ]
+            drawing_rows = [
+                row for row in documents
+                if str(row["file_extension"] or "").lower() in (".pdf", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp")
+            ]
+            if not drawing_rows:
+                QMessageBox.information(
+                    dlg, "Нет чертежей",
+                    "Добавь в карточку объекта проектные листы PDF или изображения, затем повтори привязку."
+                )
+                return
+            drawing_name, accepted = QInputDialog.getItem(
+                dlg, "Проектный чертёж", "Выбери документ с чертежом:", drawing_labels, 0, False
+            )
+            if not accepted:
+                return
+            drawing_id = drawing_rows[drawing_labels.index(drawing_name)]["id"]
+            locator, accepted = QInputDialog.getText(
+                dlg, "Место в чертеже", "Укажи лист и фрагмент (например: лист КЖ-3, оси А-В/1-4):"
+            )
+            if not accepted or not locator.strip():
+                return
+            kinds = [
+                ("Оси", "axis"), ("Высотная отметка", "elevation"),
+                ("Узел / деталь", "detail"), ("Лист", "sheet"),
+                ("Зона / участок", "zone"), ("Ручное примечание", "manual_note")
+            ]
+            kind_label, accepted = QInputDialog.getItem(
+                dlg, "Тип привязки", "Что именно указано на чертеже:", [x[0] for x in kinds], 0, False
+            )
+            if not accepted:
+                return
+            fact_value, accepted = QInputDialog.getText(
+                dlg, "Значение на чертеже", "Ось, отметка или обозначение:"
+            )
+            if not accepted or not fact_value.strip():
+                return
+            evidence, accepted = QInputDialog.getText(
+                dlg, "Основание", "Кратко опиши видимый фрагмент / подпись, подтверждающую привязку:"
+            )
+            if not accepted or not evidence.strip():
+                return
+            try:
+                reference_id = drawing_references.create_reference(
+                    line["id"], drawing_id, locator, kinds[[x[0] for x in kinds].index(kind_label)][1],
+                    fact_value, evidence, "low"
+                )
+                QMessageBox.information(
+                    dlg, "Привязка сохранена",
+                    f"Создана привязка №{reference_id} со статусом «требует проверки». "
+                    "Она не считается подтверждённой до отдельного решения инженера."
+                )
+            except Exception as exc:
+                QMessageBox.warning(dlg, "Не удалось создать привязку", str(exc))
+
         def change_report_status(approve):
             report_id = selected_report_id()
             if report_id is None:
@@ -646,6 +770,7 @@ class MainWindow(QMainWindow):
         add_report_btn.clicked.connect(add_report)
         add_line_btn.clicked.connect(add_line)
         import_ks2_btn.clicked.connect(import_ks2)
+        drawing_reference_btn.clicked.connect(manage_drawing_reference)
         approve_btn.clicked.connect(lambda: change_report_status(True))
         reject_btn.clicked.connect(lambda: change_report_status(False))
 
