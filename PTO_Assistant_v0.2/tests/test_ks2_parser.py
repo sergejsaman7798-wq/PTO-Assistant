@@ -1,0 +1,90 @@
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from app import ks2_parser
+
+
+class KS2ParserTests(unittest.TestCase):
+    def test_parses_headered_table_and_preserves_source(self):
+        segments = [{
+            "locator": "лист «КС-2», строка 1",
+            "text": "№ п/п | Шифр | Наименование работ | Ед. изм. | Количество\n"
+                    "1 | 1.2.3 | Устройство бетонной подготовки | м3 | 1 234,560",
+        }]
+        rows = ks2_parser.parse_ks2_segments(segments, 42)
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual(row["source_document_id"], 42)
+        self.assertEqual(row["source_locator"], "лист «КС-2», строка 1")
+        self.assertEqual(row["item_code"], "1.2.3")
+        self.assertEqual(row["quantity"], "1234.56")
+        self.assertEqual(row["status"], "needs_review")
+        self.assertTrue(row["review_required"])
+
+    def test_parses_simple_delimited_row_without_header(self):
+        segments = [{"locator": "таблица 1, строка 8",
+                     "text": "2.1 | Монтаж арматуры А500С | т | 12,75"}]
+        rows = ks2_parser.parse_ks2_segments(segments, 7)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["description"], "Монтаж арматуры А500С")
+        self.assertEqual(rows[0]["quantity"], "12.75")
+
+    def test_exact_code_and_unit_only_suggests_manual_match(self):
+        items = [{"item_id": 9, "item_code": "1.2", "description": "Бетон",
+                  "unit": "м3"}]
+        rows = ks2_parser.parse_ks2_segments(
+            [{"locator": "строка 4", "text": "1.2 | Бетонная подготовка | м3 | 15"}],
+            3, items
+        )
+        self.assertEqual(rows[0]["suggested_item_id"], 9)
+        self.assertEqual(rows[0]["match"], "exact_code_and_unit")
+        self.assertTrue(rows[0]["review_required"])
+
+    def test_unit_mismatch_never_suggests_contract_item(self):
+        items = [{"item_id": 9, "item_code": "1.2", "description": "Бетон",
+                  "unit": "м3"}]
+        rows = ks2_parser.parse_ks2_segments(
+            [{"locator": "строка 4", "text": "1.2 | Бетон | т | 15"}],
+            3, items
+        )
+        self.assertIsNone(rows[0]["suggested_item_id"])
+        self.assertEqual(rows[0]["match"], "unit_mismatch")
+
+    def test_ambiguous_code_is_not_matched(self):
+        items = [
+            {"item_id": 9, "item_code": "1.2", "description": "Бетон", "unit": "м3"},
+            {"item_id": 10, "item_code": "1.2", "description": "Бетон иной", "unit": "м3"},
+        ]
+        rows = ks2_parser.parse_ks2_segments(
+            [{"locator": "строка 4", "text": "1.2 | Бетон | м3 | 15"}],
+            3, items
+        )
+        self.assertIsNone(rows[0]["suggested_item_id"])
+        self.assertEqual(rows[0]["match"], "ambiguous_code")
+
+    def test_rejects_invalid_nonpositive_and_total_rows(self):
+        segments = [{"locator": "таблица 1",
+                     "text": "№ | Наименование | Ед. изм. | Количество\n"
+                             "1 | Бетон | м3 | -2\n"
+                             "2 | Арматура | т | много\n"
+                             "3 | Итого | м3 | 100"}]
+        self.assertEqual(ks2_parser.parse_ks2_segments(segments, 1), [])
+
+    def test_number_parser_accepts_decimal_comma_and_dot(self):
+        self.assertEqual(ks2_parser.parse_quantity("1 234,50"), "1234.5")
+        self.assertEqual(ks2_parser.parse_quantity("12.75"), "12.75")
+        self.assertIsNone(ks2_parser.parse_quantity("1,2,3"))
+        self.assertIsNone(ks2_parser.parse_quantity("0"))
+        self.assertIsNone(ks2_parser.parse_quantity("-1"))
+
+    def test_requires_source_document(self):
+        with self.assertRaises(ks2_parser.KS2ParseError):
+            ks2_parser.parse_ks2_segments([], None)
+
+
+if __name__ == "__main__":
+    unittest.main()
