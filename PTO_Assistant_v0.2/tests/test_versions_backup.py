@@ -60,6 +60,69 @@ class VersionAndBackupTests(unittest.TestCase):
         self.assertTrue(any(item["path"] == "database/pto_assistant.sqlite3" for item in manifest["entries"]))
         self.assertTrue(any(item["path"].startswith("files/") for item in manifest["entries"]))
 
+    def test_restore_replaces_database_and_files_and_keeps_safety_backup(self):
+        source = self.root / "паспорт.pdf"
+        source.write_bytes(b"snapshot passport")
+        saved = document_storage.store_document(self.project_id, source, self.target)
+        archive_path = backup.create_backup()
+
+        db.add_project("Объект после резервной копии")
+        extra = db.FILES_DIR / "лишний файл.txt"
+        extra.parent.mkdir(parents=True, exist_ok=True)
+        extra.write_bytes(b"must disappear after restore")
+
+        result = backup.restore_backup(archive_path)
+
+        projects = db.list_projects()
+        self.assertEqual([row["name"] for row in projects], ["Тестовый объект"])
+        restored = Path(saved["stored_path"])
+        self.assertTrue(restored.is_file())
+        self.assertEqual(restored.read_bytes(), b"snapshot passport")
+        self.assertFalse(extra.exists())
+        self.assertTrue(Path(result["safety_backup"]).is_file())
+        self.assertEqual(result["files_count"], 1)
+
+    def test_invalid_archive_does_not_change_current_data(self):
+        archive_path = backup.create_backup()
+        db.add_project("Оставить без изменений")
+        broken = backup.BACKUP_DIR / "broken.zip"
+        with zipfile.ZipFile(archive_path, "r") as original:
+            items = {name: original.read(name) for name in original.namelist()}
+        items["database/pto_assistant.sqlite3"] = b"not a database"
+        manifest = json.loads(items["manifest.json"])
+        database_entry = next(item for item in manifest["entries"] if item["path"].startswith("database/"))
+        import hashlib
+        database_entry["sha256"] = hashlib.sha256(items[database_entry["path"]]).hexdigest()
+        database_entry["size"] = len(items[database_entry["path"]])
+        items["manifest.json"] = json.dumps(manifest).encode("utf-8")
+        with zipfile.ZipFile(broken, "w", compression=zipfile.ZIP_DEFLATED) as output:
+            for name, data in items.items():
+                output.writestr(name, data)
+
+        with self.assertRaises(Exception):
+            backup.restore_backup(broken)
+        names = [row["name"] for row in db.list_projects()]
+        self.assertEqual(names, ["Оставить без изменений", "Тестовый объект"])
+
+    def test_verification_rejects_path_traversal(self):
+        malicious = backup.BACKUP_DIR / "malicious.zip"
+        backup.BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+        payload = b"outside file"
+        import hashlib
+        manifest = {
+            "format": 1, "database": "database/pto_assistant.sqlite3", "files_count": 1,
+            "entries": [
+                {"path": "database/pto_assistant.sqlite3", "sha256": hashlib.sha256(b"db").hexdigest(), "size": 2},
+                {"path": "files/../../escape.txt", "sha256": hashlib.sha256(payload).hexdigest(), "size": len(payload)}
+            ]
+        }
+        with zipfile.ZipFile(malicious, "w", compression=zipfile.ZIP_DEFLATED) as output:
+            output.writestr("database/pto_assistant.sqlite3", b"db")
+            output.writestr("files/../../escape.txt", payload)
+            output.writestr("manifest.json", json.dumps(manifest))
+        with self.assertRaises(ValueError):
+            backup.verify_backup(malicious)
+
     def test_backup_verification_detects_corruption(self):
         source = self.root / "scan.jpg"
         source.write_bytes(b"image bytes")
