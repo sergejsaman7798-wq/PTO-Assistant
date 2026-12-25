@@ -79,18 +79,23 @@ class PDFTableExtractionTests(unittest.TestCase):
         self.assertEqual(segments[-1]["locator"], "страница 1, таблица 1, строка 3")
 
     def test_separate_tables_get_separate_header_groups(self):
-        first = document_processing._pdf_table_segments(1, [[
-            ["Шифр позиции", "Наименование работ", "Ед. изм.", "Количество"],
-            ["6.1.1", "Разработка котлована", "м3", "20"],
-        ]])
-        second = document_processing._pdf_table_segments(1, [[
-            ["Шифр позиции", "Наименование работ", "Ед. изм.", "Количество"],
-            ["6.2.1", "Обратная засыпка", "м3", "11"],
-        ]])
-        rows = ks2_parser.parse_ks2_segments(first + second, 502)
+        tables = [
+            [
+                ["Шифр позиции", "Наименование работ", "Ед. изм.", "Количество"],
+                ["6.1.1", "Разработка котлована", "м3", "20"],
+            ],
+            [
+                ["Шифр позиции", "Наименование работ", "Ед. изм.", "Количество"],
+                ["6.2.1", "Обратная засыпка", "м3", "11"],
+            ],
+        ]
+        segments = document_processing._pdf_table_segments(1, tables)
+        rows = ks2_parser.parse_ks2_segments(segments, 502)
 
         self.assertEqual(len(rows), 2)
         self.assertEqual([row["item_code"] for row in rows], ["6.1.1", "6.2.1"])
+        self.assertIn("таблица 1", rows[0]["source_locator"])
+        self.assertIn("таблица 2", rows[1]["source_locator"])
 
 
 if __name__ == "__main__":
