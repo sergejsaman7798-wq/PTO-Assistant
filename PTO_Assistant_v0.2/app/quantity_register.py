@@ -358,3 +358,19 @@ def get_contract_register(contract_id):
             "items": rows,
             "reports": [dict(row) for row in reports],
         }
+
+def list_contracts(project_id):
+    """Возвращает договоры выбранного объекта для интерфейса реестра."""
+    ensure_schema()
+    with db.connect() as con:
+        rows = con.execute(
+            """SELECT c.*, d.original_name AS source_document_name,
+                      (SELECT COUNT(*) FROM quantity_contract_items i
+                       WHERE i.contract_id=c.id) AS item_count
+               FROM quantity_contracts c
+               LEFT JOIN documents d ON d.id=c.source_document_id
+               WHERE c.project_id=?
+               ORDER BY c.created_at, c.id""",
+            (project_id,),
+        ).fetchall()
+        return [dict(row) for row in rows]
