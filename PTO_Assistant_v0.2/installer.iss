@@ -1,5 +1,5 @@
 #define MyAppName "ПТО-АССИСТЕНТ"
-#define MyAppVersion "0.6.0"
+#define MyAppVersion "0.7.0"
 #define MyAppExeName "ПТО-АССИСТЕНТ.exe"
 
 [Setup]
