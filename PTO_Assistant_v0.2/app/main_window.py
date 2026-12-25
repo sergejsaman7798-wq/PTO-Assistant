@@ -127,7 +127,8 @@ class MainWindow(QMainWindow):
         add_doc = QPushButton("+ Добавить документы"); add_doc.clicked.connect(self.add_documents)
         history_btn = QPushButton("История версий"); history_btn.clicked.connect(self.show_document_history)
         backup_btn = QPushButton("Создать резервную копию"); backup_btn.clicked.connect(self.create_backup)
-        top.addWidget(self.project_label,1); top.addWidget(history_btn); top.addWidget(backup_btn); top.addWidget(add_doc)
+        restore_btn = QPushButton("Восстановить из копии"); restore_btn.clicked.connect(self.restore_backup)
+        top.addWidget(self.project_label,1); top.addWidget(history_btn); top.addWidget(backup_btn); top.addWidget(restore_btn); top.addWidget(add_doc)
         bl.addLayout(top)
         self.doc_table = QTableWidget(0,6)
         self.doc_table.setHorizontalHeaderLabels(["Файл","Версия","Категория","Добавлен","Размер","Путь хранения"])
@@ -238,6 +239,30 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Резервная копия создана", message)
         except Exception as exc:
             QMessageBox.critical(self, "Ошибка резервного копирования", str(exc))
+    def restore_backup(self):
+        archive_path, _ = QFileDialog.getOpenFileName(
+            self, "Выбрать резервную копию", str(backup.BACKUP_DIR), "Резервные копии ПТО (*.zip)")
+        if not archive_path:
+            return
+        answer = QMessageBox.warning(
+            self, "Подтверждение восстановления",
+            "Текущая база и папка документов будут заменены данными из выбранной копии. "
+            "Перед заменой программа автоматически создаст дополнительную резервную копию текущих данных.\\n\\n"
+            "Продолжить восстановление?",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        if answer != QMessageBox.Yes:
+            return
+        try:
+            result = backup.restore_backup(archive_path)
+            self.current_project_id = None
+            self.refresh_projects()
+            self.pages.setCurrentIndex(0)
+            QMessageBox.information(
+                self, "Восстановление завершено",
+                "Данные успешно восстановлены.\\nФайлов объектов: " + str(result["files_count"]) +
+                "\\n\\nПредварительная копия текущих данных сохранена здесь:\\n" + str(result["safety_backup"]))
+        except Exception as exc:
+            QMessageBox.critical(self, "Не удалось восстановить данные", str(exc))
     @staticmethod
     def _format_size(size):
         value = float(size)
