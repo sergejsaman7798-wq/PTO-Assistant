@@ -135,5 +135,52 @@ class KS2ParserTests(unittest.TestCase):
             ks2_parser.parse_ks2_segments([], None)
 
 
+    def test_matches_exact_description_and_unit_without_item_code_column(self):
+        items = [{"item_id": 31, "item_code": "A-1",
+                  "description": "Устройство бетонной подготовки", "unit": "м3"}]
+        rows = ks2_parser.parse_ks2_segments(
+            [{"locator": "лист 2, строка 5",
+              "text": "Наименование работ | Ед. изм. | Количество\\n"
+                      "Устройство бетонной подготовки | м3 | 8,25"}],
+            55, items
+        )
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["suggested_item_id"], 31)
+        self.assertEqual(rows[0]["match"], "exact_description_and_unit")
+        self.assertTrue(rows[0]["review_required"])
+
+    def test_ambiguous_exact_description_is_not_matched(self):
+        items = [
+            {"item_id": 31, "item_code": "A-1",
+             "description": "Устройство бетонной подготовки", "unit": "м3"},
+            {"item_id": 32, "item_code": "A-2",
+             "description": "Устройство бетонной подготовки", "unit": "м3"},
+        ]
+        rows = ks2_parser.parse_ks2_segments(
+            [{"locator": "строка 5",
+              "text": "Устройство бетонной подготовки | м3 | 8,25"}],
+            55, items
+        )
+        self.assertEqual(len(rows), 1)
+        self.assertIsNone(rows[0]["suggested_item_id"])
+        self.assertEqual(rows[0]["match"], "ambiguous_description")
+
+    def test_duplicate_identical_source_segment_is_returned_once(self):
+        line = "1.1 | Бетонная подготовка | м3 | 8"
+        rows = ks2_parser.parse_ks2_segments(
+            [{"locator": "лист 1, строка 8", "text": line + "\\n" + line}],
+            56
+        )
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["quantity"], "8")
+
+    def test_missing_source_locator_is_ignored(self):
+        rows = ks2_parser.parse_ks2_segments(
+            [{"locator": "", "text": "1.1 | Бетонная подготовка | м3 | 8"}],
+            57
+        )
+        self.assertEqual(rows, [])
+
+
 if __name__ == "__main__":
     unittest.main()
