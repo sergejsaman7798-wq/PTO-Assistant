@@ -2,6 +2,7 @@ import json
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -54,6 +55,15 @@ class ProjectProfileTests(unittest.TestCase):
         elevations = profile["facts"]["elevations"]
         self.assertEqual({x["source_locator"] for x in elevations}, {"страница 4", "лист 2"})
         self.assertTrue(all(x["document_id"] for x in elevations))
+
+    def test_classifier_suggestion_is_not_reported_as_sourced_fact(self):
+        self.add_text_document("unknown.txt", "строка 1", "произвольный текст без типа документа")
+        with patch(
+            "app.project_profile.project_analysis.analyze_document",
+            return_value={"document_type": "Акт", "facts": {}},
+        ):
+            profile = project_profile.build_project_profile(self.project_id)
+        self.assertEqual(profile["facts"]["document_type"], [])
 
     def test_profile_rejects_unknown_project(self):
         with self.assertRaisesRegex(ValueError, "Объект не найден"):
