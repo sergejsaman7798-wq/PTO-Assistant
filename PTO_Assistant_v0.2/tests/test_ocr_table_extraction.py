@@ -46,6 +46,51 @@ class OCRTableExtractionTests(unittest.TestCase):
         self.assertEqual(parsed[0]["source_locator"], "страница 4, таблица OCR, строка 2")
         self.assertTrue(parsed[0]["review_required"])
 
+    def test_exact_contract_match_remains_unapproved(self):
+        data = tsv([
+            [("Шифр", 10, 28), ("Наименование", 110, 82),
+             ("Ед. изм.", 310, 42), ("Количество", 410, 70)],
+            [("5.3.1", 10, 32), ("Устройство", 110, 65),
+             ("покрытия", 180, 62), ("м2", 310, 16), ("45", 410, 15)],
+        ])
+        segments = rows_from_tesseract_data(data, 7)
+        contract_items = [{
+            "item_id": 91,
+            "item_code": "5.3.1",
+            "description": "Устройство покрытия",
+            "unit": "м2",
+        }]
+
+        rows = parse_ks2_segments(segments, 701, contract_items)
+
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["suggested_item_id"], 91)
+        self.assertEqual(rows[0]["match"], "exact_code_and_unit")
+        self.assertEqual(rows[0]["status"], "needs_review")
+        self.assertTrue(rows[0]["review_required"])
+
+    def test_unit_mismatch_does_not_suggest_contract_position(self):
+        data = tsv([
+            [("Шифр", 10, 28), ("Наименование", 110, 82),
+             ("Ед. изм.", 310, 42), ("Количество", 410, 70)],
+            [("5.3.1", 10, 32), ("Устройство", 110, 65),
+             ("покрытия", 180, 62), ("м3", 310, 16), ("45", 410, 15)],
+        ])
+        segments = rows_from_tesseract_data(data, 8)
+        contract_items = [{
+            "item_id": 92,
+            "item_code": "5.3.1",
+            "description": "Устройство покрытия",
+            "unit": "м2",
+        }]
+
+        rows = parse_ks2_segments(segments, 702, contract_items)
+
+        self.assertEqual(len(rows), 1)
+        self.assertIsNone(rows[0]["suggested_item_id"])
+        self.assertEqual(rows[0]["match"], "unit_mismatch")
+        self.assertEqual(rows[0]["status"], "needs_review")
+
     def test_normal_word_spacing_is_not_split_into_columns(self):
         data = tsv([
             [("Устройство", 10, 65), ("бетонной", 82, 55),
