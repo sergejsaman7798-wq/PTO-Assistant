@@ -1,6 +1,7 @@
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -74,6 +75,27 @@ class DocumentProcessingTests(unittest.TestCase):
         self.assertEqual(len(matches), 1)
         self.assertEqual(matches[0]["original_name"], "акт.txt")
         self.assertEqual(matches[0]["locator"], "строка 1")
+
+    def test_image_ocr_returns_source_locator(self):
+        from PIL import Image
+        path = self.docs_dir / "scan.png"
+        Image.new("RGB", (20, 20), "white").save(path)
+        with patch("app.document_processing._ocr_image", return_value="АОСР бетонные работы"):
+            parts = document_processing.extract_document(path)
+        self.assertEqual(parts[0]["locator"], "изображение")
+        self.assertIn("АОСР", parts[0]["text"])
+
+    def test_scanned_pdf_page_uses_local_ocr(self):
+        from pypdf import PdfWriter
+        path = self.docs_dir / "scan.pdf"
+        writer = PdfWriter()
+        writer.add_blank_page(width=200, height=200)
+        with path.open("wb") as stream:
+            writer.write(stream)
+        with patch("app.document_processing._ocr_pdf_page", return_value="Исполнительная схема"):
+            parts = document_processing.extract_document(path)
+        self.assertEqual(parts[0]["locator"], "страница 1")
+        self.assertIn("Исполнительная схема", parts[0]["text"])
 
     def test_unsupported_format_reports_ocr_limitation(self):
         path = self.docs_dir / "scan.jpg"
