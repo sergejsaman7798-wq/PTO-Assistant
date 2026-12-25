@@ -115,7 +115,7 @@ def extract_document(path):
     if ext not in SUPPORTED_FORMATS:
         raise DocumentProcessingError(
             f"Формат {ext or '(без расширения)'} пока не поддерживается для извлечения текста. "
-            "Изображения и сканы потребуют отдельного OCR-модуля."
+            "Для изображений и сканов используется локальный OCR, если движок Tesseract доступен."
         )
 
     result = []
