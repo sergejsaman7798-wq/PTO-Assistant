@@ -113,6 +113,33 @@ class OCRTableExtractionTests(unittest.TestCase):
         self.assertEqual(rows[0]["description"], "Устройство покрытия")
         self.assertEqual(rows[0]["quantity"], "45")
 
+    def test_compact_adjacent_rows_are_not_merged(self):
+        data = tsv([
+            [("Шифр", 10, 28), ("Наименование", 110, 82),
+             ("Ед. изм.", 310, 42), ("Количество", 410, 70)],
+            [("5.3.1", 10, 32), ("Устройство", 110, 65),
+             ("покрытия", 180, 62), ("м2", 310, 16), ("45", 410, 15)],
+            [("5.3.2", 10, 32), ("Монтаж", 110, 45),
+             ("опалубки", 160, 62), ("м2", 310, 16), ("32", 410, 15)],
+        ])
+        # Simulate a compact scan: row baselines are close, but distinct.
+        header_count = 4
+        first_data_count = 5
+        for index in range(header_count, header_count + first_data_count):
+            data["top"][index] = 44
+        for index in range(header_count + first_data_count, len(data["text"])):
+            data["top"][index] = 60
+
+        segments = rows_from_tesseract_data(data, 10)
+        rows = parse_ks2_segments(segments, 704)
+
+        self.assertEqual(len(segments), 3)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual([row["item_code"] for row in rows], ["5.3.1", "5.3.2"])
+        self.assertEqual([row["quantity"] for row in rows], ["45", "32"])
+        self.assertEqual(rows[0]["source_locator"], "страница 10, таблица OCR, строка 2")
+        self.assertEqual(rows[1]["source_locator"], "страница 10, таблица OCR, строка 3")
+
     def test_normal_word_spacing_is_not_split_into_columns(self):
         data = tsv([
             [("Устройство", 10, 65), ("бетонной", 82, 55),
