@@ -68,9 +68,9 @@ def analyze_segments(segments, filename=""):
         for term in ("устройство", "монтаж", "бетонирование", "армирование", "разработка грунта", "укладка"):
             pos = lower.find(term)
             if pos >= 0:
-                start, end = max(0, pos - 45), min(len(source_text), pos + len(term) + 75)
+                start, end = max(0, pos - 35), min(len(source_text), pos + len(term) + 65)
                 snippet = source_text[start:end].strip()
-                key = (locator, snippet.casefold())
+                key = (locator, term)
                 if key not in seen_work:
                     seen_work.add(key)
                     facts["work_types"].append(_fact(snippet, locator, source_text, "low"))
