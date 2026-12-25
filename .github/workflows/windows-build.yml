@@ -97,8 +97,9 @@ jobs:
           }
 
           $appExe = Join-Path $installDir "ПТО-АССИСТЕНТ.exe"
-          $tesseract = Join-Path $installDir "Tesseract-OCR\tesseract.exe"
-          $tessdata = Join-Path $installDir "Tesseract-OCR\tessdata"
+          $internalDir = Join-Path $installDir "_internal"
+          $tesseract = Join-Path $internalDir "Tesseract-OCR\tesseract.exe"
+          $tessdata = Join-Path $internalDir "Tesseract-OCR\tessdata"
           foreach ($required in @($appExe, $tesseract, (Join-Path $tessdata "rus.traineddata"), (Join-Path $tessdata "eng.traineddata"))) {
             if (!(Test-Path $required -PathType Leaf)) {
               throw "Installed package is missing required file: $required"
