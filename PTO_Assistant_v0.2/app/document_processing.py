@@ -187,7 +187,13 @@ def extract_document(path):
 
         elif ext == ".csv":
             with source.open("r", encoding="utf-8-sig", newline="") as stream:
-                for number, row in enumerate(csv.reader(stream), 1):
+                sample = stream.read(8192)
+                stream.seek(0)
+                try:
+                    dialect = csv.Sniffer().sniff(sample, delimiters=",;\\t|")
+                except csv.Error:
+                    dialect = csv.excel
+                for number, row in enumerate(csv.reader(stream, dialect), 1):
                     item = _segment(f"строка {number}", " | ".join(row))
                     if item:
                         result.append(item)
