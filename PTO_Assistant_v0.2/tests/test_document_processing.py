@@ -123,7 +123,8 @@ class DocumentProcessingTests(unittest.TestCase):
             text = document_processing._ocr_image(path)
         self.assertEqual(text, "Тест OCR")
         self.assertEqual(recognize.call_args.kwargs["lang"], "rus+eng")
-        self.assertIn(str(tessdata), recognize.call_args.kwargs["config"])
+        self.assertEqual(os.environ.get("TESSDATA_PREFIX"), str(tessdata))
+        self.assertEqual(recognize.call_args.kwargs["config"], "")
 
     def test_real_tesseract_ocr_when_engine_is_available(self):
         from PIL import Image, ImageDraw
