@@ -65,6 +65,7 @@ def init_db():
         _ensure_column(con, "documents", "file_extension", "TEXT")
         _ensure_column(con, "documents", "source_modified_at", "TEXT")
         _ensure_column(con, "documents", "mime_type", "TEXT")
+        _ensure_column(con, "documents", "version_of_id", "INTEGER REFERENCES documents(id)")
         con.execute("""
             CREATE UNIQUE INDEX IF NOT EXISTS ux_documents_project_sha256
             ON documents(project_id, sha256) WHERE sha256 IS NOT NULL
@@ -95,7 +96,42 @@ def delete_project(project_id):
 
 def list_documents(project_id):
     with connect() as con:
-        return con.execute("SELECT * FROM documents WHERE project_id=? ORDER BY id DESC", (project_id,)).fetchall()
+        return con.execute("""
+            SELECT d.*,
+                (SELECT COUNT(*) FROM documents x
+                 WHERE x.id=COALESCE(d.version_of_id,d.id)
+                    OR x.version_of_id=COALESCE(d.version_of_id,d.id)) AS version_count,
+                (SELECT COUNT(*) FROM documents x
+                 WHERE (x.id=COALESCE(d.version_of_id,d.id)
+                    OR x.version_of_id=COALESCE(d.version_of_id,d.id))
+                   AND x.id<=d.id) AS version_number
+            FROM documents d WHERE d.project_id=? ORDER BY d.id DESC
+        """, (project_id,)).fetchall()
+
+
+def find_documents_by_name(project_id, original_name):
+    with connect() as con:
+        rows = con.execute(
+            "SELECT * FROM documents WHERE project_id=? ORDER BY id",
+            (project_id,)
+        ).fetchall()
+        wanted = original_name.casefold()
+        return [row for row in rows if row["original_name"].casefold() == wanted]
+
+
+def list_document_versions(document_id):
+    with connect() as con:
+        row = con.execute(
+            "SELECT id, COALESCE(version_of_id,id) AS root_id FROM documents WHERE id=?",
+            (document_id,)
+        ).fetchone()
+        if not row:
+            return []
+        root_id = row["root_id"]
+        return con.execute(
+            "SELECT * FROM documents WHERE id=? OR version_of_id=? ORDER BY id",
+            (root_id, root_id)
+        ).fetchall()
 
 
 def find_document_by_hash(project_id, sha256):
@@ -108,17 +144,17 @@ def find_document_by_hash(project_id, sha256):
 
 def add_document(project_id, original_name, stored_path, category="Не классифицирован",
                  sha256=None, file_size=None, file_extension=None,
-                 source_modified_at=None, mime_type=None):
+                 source_modified_at=None, mime_type=None, version_of_id=None):
     with connect() as con:
         cur = con.execute(
             """INSERT INTO documents(
                 project_id,original_name,stored_path,category,added_at,
-                sha256,file_size,file_extension,source_modified_at,mime_type
-            ) VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                sha256,file_size,file_extension,source_modified_at,mime_type,version_of_id
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 project_id, original_name, str(stored_path), category,
                 datetime.now().isoformat(timespec="seconds"), sha256,
-                file_size, file_extension, source_modified_at, mime_type
+                file_size, file_extension, source_modified_at, mime_type, version_of_id
             )
         )
         con.commit()
