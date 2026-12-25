@@ -232,6 +232,20 @@ def add_monthly_line(report_id, contract_item_id, quantity, source_document_id,
         _document_belongs_to_project(
             con, source_document_id, report["project_id"], "Источник месячного объёма"
         )
+        # Проверяем весь договор, а не только текущий отчёт: одна строка
+        # исходной КС-2 не должна закрываться повторно в другом месяце.
+        duplicate = con.execute(
+            """SELECT l.id
+               FROM quantity_monthly_lines l
+               JOIN quantity_monthly_reports r ON r.id=l.report_id
+               WHERE r.contract_id=? AND l.contract_item_id=?
+                 AND l.source_document_id=? AND l.source_locator=?""",
+            (report_contract, contract_item_id, source_document_id, locator),
+        ).fetchone()
+        if duplicate is not None:
+            raise DuplicateQuantityLineError(
+                "Эта позиция из этого места исходного документа уже учтена по договору."
+            )
         try:
             cur = con.execute(
                 """INSERT INTO quantity_monthly_lines
