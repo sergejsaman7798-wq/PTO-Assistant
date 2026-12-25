@@ -104,6 +104,43 @@ def _restore_database_paths(database_path):
         con.close()
 
 
+def _validate_archived_document_files(archive_path, database_path):
+    """Проверяет, что снимок БД и реально записанные файлы в ZIP согласованы."""
+    con = sqlite3.connect(str(database_path))
+    try:
+        rows = con.execute(
+            "SELECT id, stored_path, sha256, file_size FROM documents"
+        ).fetchall()
+    finally:
+        con.close()
+
+    with zipfile.ZipFile(archive_path, "r") as archive:
+        members = set(archive.namelist())
+        for document_id, stored_path, expected_hash, expected_size in rows:
+            relative = _portable_relative_path(stored_path)
+            member = f"files/{relative.as_posix()}"
+            if member not in members:
+                raise ValueError(
+                    f"Файл документа №{document_id} отсутствует в резервной копии: {relative}"
+                )
+
+            digest = hashlib.sha256()
+            actual_size = 0
+            with archive.open(member, "r") as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(chunk)
+                    actual_size += len(chunk)
+
+            if expected_size is not None and actual_size != expected_size:
+                raise ValueError(
+                    f"Размер файла документа №{document_id} не совпадает со снимком базы."
+                )
+            if expected_hash and digest.hexdigest() != expected_hash:
+                raise ValueError(
+                    f"Контрольная сумма файла документа №{document_id} не совпадает со снимком базы."
+                )
+
+
 def create_backup():
     """Создаёт ZIP-снимок БД и всех файлов объектов; исходные данные не перемещаются."""
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
@@ -151,6 +188,7 @@ def create_backup():
             }
             archive.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
 
+        _validate_archived_document_files(temp_zip, temp_db)
         temp_zip.replace(archive_path)
         return archive_path
     finally:
