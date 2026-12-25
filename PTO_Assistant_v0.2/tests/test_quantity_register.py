@@ -80,7 +80,7 @@ class QuantityRegisterTests(unittest.TestCase):
             "Объём 10 м3",
         )
         qr.add_monthly_line(*args)
-        with self.assertRaisesRegex(qr.DuplicateQuantityLineError, "уже добавлена"):
+        with self.assertRaisesRegex(qr.DuplicateQuantityLineError, "уже учтена"):
             qr.add_monthly_line(*args)
 
     def test_same_source_line_cannot_be_reused_in_another_month(self):
