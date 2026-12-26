@@ -308,6 +308,26 @@ class VersionAndBackupTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             backup.verify_backup(malicious)
 
+    def test_backup_verification_streams_payload_without_reading_whole_files(self):
+        source = self.root / "large-document.bin"
+        source.write_bytes(b"0123456789" * 200000)
+        document_storage.store_document(self.project_id, source, self.target)
+        archive_path = backup.create_backup()
+
+        original_read = zipfile.ZipFile.read
+
+        def reject_payload_read(archive, name, *args, **kwargs):
+            if name != "manifest.json":
+                raise AssertionError("Backup payload must be verified as a stream")
+            return original_read(archive, name, *args, **kwargs)
+
+        with mock.patch.object(
+            zipfile.ZipFile, "read", autospec=True, side_effect=reject_payload_read
+        ):
+            manifest = backup.verify_backup(archive_path)
+
+        self.assertEqual(manifest["files_count"], 1)
+
     def test_backup_verification_detects_corruption(self):
         source = self.root / "scan.jpg"
         source.write_bytes(b"image bytes")
