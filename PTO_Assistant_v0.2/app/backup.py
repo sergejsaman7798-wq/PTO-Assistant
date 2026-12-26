@@ -6,6 +6,7 @@ import os
 from pathlib import Path, PurePosixPath
 import shutil
 import sqlite3
+import stat
 import tempfile
 import uuid
 import zipfile
@@ -234,13 +235,29 @@ def create_backup():
 
 
 def _safe_member_path(name):
-    """Проверяет имя ZIP-элемента до записи на диск."""
+    """Проверяет ZIP-путь с учётом правил Windows до записи на диск."""
     if not isinstance(name, str) or not name or chr(92) in name:
         raise ValueError("В архиве обнаружено недопустимое имя файла.")
     path = PurePosixPath(name)
     if path.is_absolute() or any(part in ("", ".", "..") for part in path.parts):
         raise ValueError(f"Недопустимый путь внутри архива: {name}")
-    if not (name == DATABASE_MEMBER or name.startswith("files/")):
+
+    # Запрещаем ADS, управляющие символы, неоднозначные имена и device names Windows.
+    forbidden = set('<>:"|?*')
+    reserved = {"CON", "PRN", "AUX", "NUL"} | {
+        f"{prefix}{number}" for prefix in ("COM", "LPT") for number in range(1, 10)
+    }
+    for part in path.parts:
+        if (any(ord(char) < 32 or char in forbidden for char in part)
+                or part.endswith((".", " "))):
+            raise ValueError(f"Недопустимое имя файла для Windows: {name}")
+        device_name = part.split(".", 1)[0].upper()
+        if device_name in reserved:
+            raise ValueError(f"Зарезервированное имя устройства Windows в архиве: {name}")
+
+    if name == DATABASE_MEMBER:
+        return path
+    if not name.startswith("files/") or len(path.parts) < 2:
         raise ValueError(f"Неожиданный элемент резервной копии: {name}")
     return path
 
@@ -254,6 +271,16 @@ def verify_backup(archive_path):
         names = archive.namelist()
         if len(names) != len(set(names)) or "manifest.json" not in names:
             raise ValueError("Архив содержит повторяющиеся элементы или не содержит манифест.")
+        for info in archive.infolist():
+            if info.filename == "manifest.json":
+                continue
+            _safe_member_path(info.filename)
+            mode = (info.external_attr >> 16) & 0xFFFF
+            file_type = stat.S_IFMT(mode)
+            if info.is_dir() or (file_type and file_type != stat.S_IFREG):
+                raise ValueError(
+                    f"В архиве обнаружен не обычный файл: {info.filename}"
+                )
         manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
         if manifest.get("format") != 1 or manifest.get("database") != DATABASE_MEMBER:
             raise ValueError("Неподдерживаемый формат резервной копии.")
