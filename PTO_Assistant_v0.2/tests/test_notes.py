@@ -72,7 +72,8 @@ class NoteManagementTests(unittest.TestCase):
     def test_existing_notes_table_is_migrated_without_data_loss(self):
         db.DB_PATH.unlink()
         db.APP_DIR.mkdir(parents=True, exist_ok=True)
-        with sqlite3.connect(db.DB_PATH) as con:
+        con = sqlite3.connect(db.DB_PATH)
+        try:
             con.execute("""
                 CREATE TABLE projects (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -96,6 +97,9 @@ class NoteManagementTests(unittest.TestCase):
                 "INSERT INTO notes(project_id, body, created_at) VALUES(1, ?, ?)",
                 ("Старая заметка", "2025-01-02T10:00:00")
             )
+            con.commit()
+        finally:
+            con.close()
 
         db.init_db()
 
