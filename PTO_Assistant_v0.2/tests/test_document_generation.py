@@ -209,5 +209,76 @@ class DraftDocumentGenerationTests(unittest.TestCase):
     
     
 
+    def test_aosr_specialized_values_are_written_without_replacing_them_with_placeholders(self):
+        output = self.root / "output" / "aosr_filled.docx"
+        generate_draft_docx(
+            self.project_id,
+            "АОСР — рабочая заготовка",
+            "АОСР — черновик",
+            fields=[
+                {"label": "Номер акта", "value": "АОСР-2026-014"},
+                {"label": "Заключение по результатам освидетельствования", "value": "Работы выполнены по проекту; замечаний нет."},
+            ],
+            sections=[
+                {"heading": "Предъявленные к освидетельствованию работы", "content": "Армирование плиты перекрытия, участок оси А–Б."},
+            ],
+            output_path=output,
+        )
+        parsed = Document(str(output))
+        table_values = {
+            row.cells[0].text: row.cells[1].text
+            for table in parsed.tables
+            for row in table.rows
+        }
+        self.assertEqual(table_values["Номер акта"], "АОСР-2026-014")
+        self.assertEqual(
+            table_values["Заключение по результатам освидетельствования"],
+            "Работы выполнены по проекту; замечаний нет.",
+        )
+        paragraphs = "\\n".join(p.text for p in parsed.paragraphs)
+        self.assertIn("Армирование плиты перекрытия, участок оси А–Б.", paragraphs)
+        self.assertNotIn("НЕ ЗАПОЛНЕНО", table_values["Номер акта"])
+        self.assertNotIn(
+            "НЕ ЗАПОЛНЕНО",
+            table_values["Заключение по результатам освидетельствования"],
+        )
+
+    def test_executive_scheme_specialized_values_are_written_without_placeholders(self):
+        output = self.root / "output" / "scheme_filled.docx"
+        generate_draft_docx(
+            self.project_id,
+            "Исполнительная схема — рабочая заготовка",
+            "Исполнительная схема — черновик",
+            fields=[
+                {"label": "Фактические геометрические параметры и измеренные значения", "value": "Длина 6,002 м; ширина 3,998 м."},
+                {"label": "Метод и дата выполнения измерений", "value": "Тахеометрическая съёмка, 26.12.2026."},
+            ],
+            sections=[
+                {"heading": "Фактические размеры, координаты и высотные отметки", "content": "Отметка верха +3,600; координаты приведены на схеме."},
+            ],
+            output_path=output,
+        )
+        parsed = Document(str(output))
+        table_values = {
+            row.cells[0].text: row.cells[1].text
+            for table in parsed.tables
+            for row in table.rows
+        }
+        self.assertEqual(
+            table_values["Фактические геометрические параметры и измеренные значения"],
+            "Длина 6,002 м; ширина 3,998 м.",
+        )
+        self.assertEqual(
+            table_values["Метод и дата выполнения измерений"],
+            "Тахеометрическая съёмка, 26.12.2026.",
+        )
+        paragraphs = "\\n".join(p.text for p in parsed.paragraphs)
+        self.assertIn("Отметка верха +3,600; координаты приведены на схеме.", paragraphs)
+        self.assertNotIn(
+            "НЕ ЗАПОЛНЕНО",
+            table_values["Фактические геометрические параметры и измеренные значения"],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
