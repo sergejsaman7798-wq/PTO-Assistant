@@ -145,6 +145,27 @@ class DraftDocumentGenerationTests(unittest.TestCase):
             self.assertIn(expected, full_text)
 
     
+
+    def test_generic_draft_does_not_receive_executive_scheme_fields(self):
+        output = self.root / "output" / "generic.docx"
+        generate_draft_docx(
+            self.project_id,
+            "Произвольный документ ИД — черновик",
+            "Общий черновик",
+            fields=[{"label": "Номер", "value": "ИД-01"}],
+            sections=[],
+            output_path=output,
+        )
+        parsed = Document(str(output))
+        text = "\\n".join(p.text for p in parsed.paragraphs)
+        for table in parsed.tables:
+            text += "\\n" + "\\n".join(
+                cell.text for row in table.rows for cell in row.cells
+            )
+        self.assertNotIn("Фактические геометрические параметры", text)
+        self.assertNotIn("Методика измерений", text)
+
+
     def test_executive_scheme_has_measurement_and_design_comparison_structure(self):
         output = self.root / "output" / "executive_scheme.docx"
         generate_draft_docx(
