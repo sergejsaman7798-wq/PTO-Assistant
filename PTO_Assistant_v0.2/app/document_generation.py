@@ -140,6 +140,23 @@ def generate_draft_docx(project_id, document_type, title, fields, sections,
         "Подготовлено: " + datetime.now().astimezone().isoformat(timespec="minutes")
     )
 
+    normative_basis = template.get("normative_basis", []) if template else []
+    if normative_basis:
+        document.add_heading("Нормативные источники, учтённые в структуре черновика", level=1)
+        document.add_paragraph(
+            "Перечень ниже показывает источники, использованные при проектировании "
+            "структуры шаблона. Он не подтверждает применимость этих документов к "
+            "конкретным работам и не является выводом о соответствии. Инженер обязан "
+            "проверить действующую редакцию, область применения, проект и договор."
+        )
+        for item in normative_basis:
+            paragraph = document.add_paragraph(style="List Bullet")
+            paragraph.add_run(
+                f"{item['designation']} — {item['reference']}. "
+                f"Учтённая дата редакции/введения: {item['edition_effective_from']}. "
+            ).bold = True
+            paragraph.add_run(f"Источник: {item['source_url']}")
+
     document.add_heading("Реквизиты и исходные данные", level=1)
     if normalized_fields:
         table = document.add_table(rows=0, cols=2)
