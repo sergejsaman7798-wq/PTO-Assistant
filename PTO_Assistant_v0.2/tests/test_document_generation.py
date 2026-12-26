@@ -367,5 +367,59 @@ class DraftDocumentGenerationTests(unittest.TestCase):
         self.assertIn("СРОК ДЕЙСТВИЯ ИСТЁК", after["status_label"])
 
 
+    def test_geodetic_scheme_is_separate_and_tracks_order_344_item_8(self):
+        template = id_document_templates.get_document_template(
+            "Исполнительная геодезическая схема фактического положения — рабочая заготовка"
+        )
+        self.assertEqual(template["key"], "executive_geodetic_scheme")
+        self.assertIn("пункт 8", template["normative_basis"][0]["reference"])
+        for label in (
+            "Фактические плановые координаты характерных точек",
+            "Фактические высотные отметки характерных точек",
+            "Разбивочная основа, система координат и система высот",
+            "Точность измерений и оценка погрешности",
+            "Геодезические приборы, заводские номера и сведения о поверке / калибровке",
+        ):
+            self.assertIn(label, template["fields"])
+        self.assertIn("applicability_note", template)
+        self.assertNotIn(
+            "Профиль участка сети: длины, уклоны, глубины, отметки лотка / верха и характерные точки (если применимо)",
+            template["fields"],
+        )
+
+    def test_results_scheme_is_separate_and_tracks_order_344_item_9(self):
+        template = id_document_templates.get_document_template(
+            "Исполнительная схема результатов работ / профиль сети — рабочая заготовка"
+        )
+        self.assertEqual(template["key"], "executive_results_scheme")
+        self.assertIn("пункт 9", template["normative_basis"][0]["reference"])
+        for label in (
+            "Результаты выполненных работ и фактические параметры",
+            "Профиль участка сети: длины, уклоны, глубины, отметки лотка / верха и характерные точки (если применимо)",
+            "Выявленные отступления от проектной документации",
+            "Реквизиты письменного согласования отступлений с лицом, подготовившим проектную документацию",
+        ):
+            self.assertIn(label, template["fields"])
+        self.assertIn("проектировщиком", template["applicability_note"].lower())
+        self.assertNotIn(
+            "Фактические плановые координаты характерных точек",
+            template["fields"],
+        )
+
+    def test_legacy_executive_scheme_alias_and_template_copies_are_preserved(self):
+        legacy = id_document_templates.get_document_template(
+            "Исполнительная схема — рабочая заготовка"
+        )
+        self.assertEqual(legacy["key"], "executive_scheme")
+        legacy["fields"].append("TEST MUTATION")
+        fresh = id_document_templates.get_document_template("Исполнительная схема")
+        self.assertNotIn("TEST MUTATION", fresh["fields"])
+        geodetic = id_document_templates.get_document_template("геодезическая схема")
+        geodetic["normative_basis"][0]["reference"] = "MUTATED"
+        fresh_geodetic = id_document_templates.get_document_template("геодезическая схема")
+        self.assertIn("пункт 8", fresh_geodetic["normative_basis"][0]["reference"])
+
+
+
 if __name__ == "__main__":
     unittest.main()
