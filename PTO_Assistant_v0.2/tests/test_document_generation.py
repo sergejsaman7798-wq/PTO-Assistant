@@ -401,6 +401,12 @@ class DraftDocumentGenerationTests(unittest.TestCase):
         ):
             self.assertIn(label, template["fields"])
         self.assertIn("проектировщиком", template["applicability_note"].lower())
+        self.assertEqual(
+            [item["registry_id"] for item in template["normative_basis"]],
+            ["ru-minstroy-344-pr-2023"],
+        )
+        self.assertIn("СП 126.13330.2017 и ГОСТ Р 51872-2024 не назначаются автоматически",
+                      template["applicability_note"])
         self.assertNotIn(
             "Фактические плановые координаты характерных точек",
             template["fields"],
