@@ -255,6 +255,21 @@ class DocumentProcessingTests(unittest.TestCase):
             )]
         )
 
+    def test_search_rejects_stale_index_when_stored_file_changes(self):
+        path = self.docs_dir / "изменённый.txt"
+        path.write_text("Первоначальный текст документа", encoding="utf-8")
+        document_id = self._add_document(path)
+        document_processing.index_document(document_id)
+
+        path.write_text("Новое содержимое документа", encoding="utf-8")
+
+        with self.assertRaisesRegex(
+            document_processing.DocumentProcessingError, "изменился после индексации"
+        ):
+            document_processing.search_project_documents(
+                self.project_id, "первоначальный текст"
+            )
+
     def test_document_deletion_cascades_to_search_index(self):
         path = self.docs_dir / "удаляемый.txt"
         path.write_text("Документ для проверки очистки индекса", encoding="utf-8")
