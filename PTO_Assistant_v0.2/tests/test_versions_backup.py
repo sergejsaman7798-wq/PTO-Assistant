@@ -108,18 +108,23 @@ class VersionAndBackupTests(unittest.TestCase):
         saved = document_storage.store_document(self.project_id, source, self.target)
         stored_file = Path(saved["stored_path"])
 
-        original_hash = backup._sha256
+        original_write = zipfile.ZipFile.write
         mutated = False
 
-        def mutate_before_hash(path):
+        def mutate_after_archive_write(archive, filename, arcname=None, compress_type=None, compresslevel=None):
             nonlocal mutated
-            path = Path(path)
-            if path == stored_file and not mutated:
+            result = original_write(
+                archive, filename, arcname, compress_type, compresslevel
+            )
+            if Path(filename) == stored_file and not mutated:
                 stored_file.write_bytes(b"changed after archive write")
                 mutated = True
-            return original_hash(path)
+            return result
 
-        with mock.patch.object(backup, "_sha256", side_effect=mutate_before_hash):
+        with mock.patch.object(
+            zipfile.ZipFile, "write", autospec=True,
+            side_effect=mutate_after_archive_write,
+        ):
             with self.assertRaisesRegex(ValueError, "Контрольная сумма не совпадает"):
                 backup.create_backup()
         self.assertTrue(mutated)
