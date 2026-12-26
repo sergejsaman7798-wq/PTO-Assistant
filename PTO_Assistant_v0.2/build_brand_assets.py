@@ -3,7 +3,6 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent
 ASSETS = ROOT / "app" / "assets"
-ASSETS.mkdir(parents=True, exist_ok=True)
 SHELL = "#F8F2E2"
 PAPER = "#FFFCF3"
 GRAPHITE = "#29363D"
@@ -59,18 +58,28 @@ def make_art(size, compact=False):
         d.text((size/2,round(805*scale)),"ПТО",font=f2,fill=EMERALD,anchor="mm")
     return im
 
-# Preserve the approved source artwork when it is present in the repository.
-# The generated drawings below are only a bootstrap fallback for older checkouts.
-logo_path = ASSETS / "logo.png"
-icon_path = ASSETS / "app_icon.png"
-ico_path = ASSETS / "app_icon.ico"
+def build_assets(assets_dir=ASSETS):
+    """Create missing brand assets without overwriting approved source PNGs."""
+    assets_dir = Path(assets_dir)
+    assets_dir.mkdir(parents=True, exist_ok=True)
+    logo_path = assets_dir / "logo.png"
+    icon_path = assets_dir / "app_icon.png"
+    ico_path = assets_dir / "app_icon.ico"
 
-if not logo_path.exists():
-    make_art(900, compact=False).save(logo_path)
-if not icon_path.exists():
-    make_art(512, compact=True).save(icon_path)
+    if not logo_path.exists():
+        make_art(900, compact=False).save(logo_path)
+    if not icon_path.exists():
+        make_art(512, compact=True).save(icon_path)
 
-with Image.open(icon_path) as source_icon:
-    source_icon.convert("RGBA").save(ico_path, format="ICO", sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])
+    with Image.open(icon_path) as source_icon:
+        source_icon.convert("RGBA").save(
+            ico_path,
+            format="ICO",
+            sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)],
+        )
+    return {"logo": logo_path, "icon": icon_path, "ico": ico_path}
 
-print("Brand assets ready; existing approved PNG artwork is preserved.")
+
+if __name__ == "__main__":
+    build_assets()
+    print("Brand assets ready; existing approved PNG artwork is preserved.")
