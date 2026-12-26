@@ -1,0 +1,115 @@
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from docx import Document
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJECT_ROOT))
+
+from app import database as db, document_storage
+from app.document_generation import DraftDocumentError, generate_draft_docx
+
+
+class DraftDocumentGenerationTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.old_values = (db.APP_DIR, db.FILES_DIR, db.DB_PATH)
+        db.APP_DIR = self.root / "app-data"
+        db.FILES_DIR = db.APP_DIR / "Файлы объектов"
+        db.DB_PATH = db.APP_DIR / "pto_assistant.sqlite3"
+        db.init_db()
+        self.project_id = db.add_project(
+            "Тестовый объект", customer="Заказчик", contractor="Подрядчик"
+        )
+        self.other_project_id = db.add_project("Другой объект")
+        source = self.root / "договор.pdf"
+        source.write_bytes(b"test source")
+        self.source = document_storage.store_document(
+            self.project_id, source, db.FILES_DIR / "1_Тестовый объект"
+        )
+
+    def tearDown(self):
+        db.APP_DIR, db.FILES_DIR, db.DB_PATH = self.old_values
+        self.temp.cleanup()
+
+    def test_generates_draft_with_missing_fields_and_source_traceability(self):
+        output = self.root / "output" / "draft.docx"
+        result = generate_draft_docx(
+            self.project_id,
+            "Рабочая заготовка АОСР",
+            "Акт освидетельствования скрытых работ — черновик",
+            fields=[
+                {"label": "Дата выполнения работ", "value": ""},
+                {"label": "Представитель подрядчика", "value": "Иванов И.И."},
+            ],
+            sections=[{"heading": "Выполненные работы", "content": "Описание по первичным документам."}],
+            sources=[{
+                "document_id": self.source["id"],
+                "locator": "лист 4, пункт 2",
+                "evidence": "Основание из договора",
+            }],
+            output_path=output,
+        )
+
+        self.assertEqual(result, output)
+        self.assertTrue(output.is_file())
+        parsed = Document(str(output))
+        text = "\n".join(p.text for p in parsed.paragraphs)
+        for table in parsed.tables:
+            text += "\n" + "\n".join(
+                cell.text for row in table.rows for cell in row.cells
+            )
+        self.assertIn("ЧЕРНОВИК", text)
+        self.assertIn("НЕ ЗАПОЛНЕНО", text)
+        self.assertIn("договор.pdf", text)
+        self.assertIn("лист 4, пункт 2", text)
+        self.assertIn("Заказчик", text)
+
+    def test_rejects_source_from_another_project(self):
+        other_source = self.root / "other.pdf"
+        other_source.write_bytes(b"other")
+        other = document_storage.store_document(
+            self.other_project_id, other_source, db.FILES_DIR / "2_Другой объект"
+        )
+        with self.assertRaisesRegex(DraftDocumentError, "не найден в выбранном"):
+            generate_draft_docx(
+                self.project_id, "Черновик", "Тест",
+                fields=[], sections=[],
+                sources=[{
+                    "document_id": other["id"],
+                    "locator": "стр. 1",
+                    "evidence": "Фрагмент",
+                }],
+                output_path=self.root / "bad.docx",
+            )
+
+    def test_rejects_missing_project_and_invalid_output_extension(self):
+        with self.assertRaisesRegex(DraftDocumentError, "не найден"):
+            generate_draft_docx(
+                999999, "Черновик", "Тест", [], [],
+                output_path=self.root / "missing.docx",
+            )
+        with self.assertRaisesRegex(DraftDocumentError, "расширением .docx"):
+            generate_draft_docx(
+                self.project_id, "Черновик", "Тест", [], [],
+                output_path=self.root / "bad.pdf",
+            )
+
+    def test_requires_source_locator_and_evidence(self):
+        with self.assertRaisesRegex(DraftDocumentError, "локатор"):
+            generate_draft_docx(
+                self.project_id, "Черновик", "Тест", [], [],
+                sources=[{
+                    "document_id": self.source["id"],
+                    "locator": "",
+                    "evidence": "Фрагмент",
+                }],
+                output_path=self.root / "bad.docx",
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()
