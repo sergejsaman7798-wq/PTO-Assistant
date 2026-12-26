@@ -533,5 +533,25 @@ class VersionAndBackupTests(unittest.TestCase):
         self.assertIn('"confidence":0.98', analysis["result_json"])
 
 
+    def test_database_validation_rejects_foreign_key_violations(self):
+        invalid_database = self.root / "invalid.sqlite3"
+        import sqlite3
+        con = sqlite3.connect(str(invalid_database))
+        try:
+            con.execute("CREATE TABLE parent (id INTEGER PRIMARY KEY)")
+            con.execute(
+                "CREATE TABLE child (parent_id INTEGER REFERENCES parent(id))"
+            )
+            # Deliberately create an invalid legacy/corrupted snapshot.
+            con.execute("PRAGMA foreign_keys = OFF")
+            con.execute("INSERT INTO child(parent_id) VALUES(999)")
+            con.commit()
+        finally:
+            con.close()
+
+        with self.assertRaisesRegex(ValueError, "нарушенные связи"):
+            backup._validate_database(invalid_database)
+
+
 if __name__ == "__main__":
     unittest.main()
