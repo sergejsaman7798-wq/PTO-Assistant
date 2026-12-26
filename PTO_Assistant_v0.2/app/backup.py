@@ -238,8 +238,13 @@ def verify_backup(archive_path):
                 raise ValueError(f"Повторяющийся путь в манифесте: {member}")
             seen.add(member)
             expected_names.add(member)
-            data = archive.read(member)
-            if len(data) != entry.get("size") or hashlib.sha256(data).hexdigest() != entry.get("sha256"):
+            digest = hashlib.sha256()
+            actual_size = 0
+            with archive.open(member, "r") as stream:
+                for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(chunk)
+                    actual_size += len(chunk)
+            if actual_size != entry.get("size") or digest.hexdigest() != entry.get("sha256"):
                 raise ValueError(f"Контрольная сумма не совпадает: {member}")
         if DATABASE_MEMBER not in seen or set(names) != expected_names:
             raise ValueError("Состав архива не соответствует манифесту.")
