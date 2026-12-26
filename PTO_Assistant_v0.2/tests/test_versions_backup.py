@@ -86,7 +86,8 @@ class VersionAndBackupTests(unittest.TestCase):
     def test_backup_rejects_archive_manifest_hash_race(self):
         source = self.root / "document.pdf"
         source.write_bytes(b"registered document")
-        document_storage.store_document(self.project_id, source, self.target)
+        saved = document_storage.store_document(self.project_id, source, self.target)
+        stored_file = Path(saved["stored_path"])
 
         original_hash = backup._sha256
         mutated = False
@@ -94,8 +95,8 @@ class VersionAndBackupTests(unittest.TestCase):
         def mutate_before_hash(path):
             nonlocal mutated
             path = Path(path)
-            if path == source and not mutated:
-                source.write_bytes(b"changed after archive write")
+            if path == stored_file and not mutated:
+                stored_file.write_bytes(b"changed after archive write")
                 mutated = True
             return original_hash(path)
 
