@@ -68,6 +68,57 @@ class DocumentStorageTests(unittest.TestCase):
         self.assertNotEqual(one["stored_path"], two["stored_path"])
         self.assertTrue(Path(two["stored_path"]).name.startswith("акт_v2"))
 
+
+    def test_explicit_revision_attaches_to_selected_document_even_if_source_name_differs(self):
+        first = self.root / "КС-2.pdf"
+        revised = self.root / "КС-2_исправленная.pdf"
+        first.write_bytes(b"original ks2")
+        revised.write_bytes(b"corrected ks2")
+        original = document_storage.store_document(self.project_id, first, self.target)
+
+        result = document_storage.store_revision(
+            self.project_id, original["id"], revised, self.target
+        )
+
+        self.assertEqual(result["version_number"], 2)
+        self.assertEqual(result["original_name"], "КС-2.pdf")
+        self.assertEqual(Path(result["stored_path"]).name, "КС-2_v2.pdf")
+        versions = db.list_document_versions(original["id"])
+        self.assertEqual([row["id"] for row in versions], [original["id"], result["id"]])
+        self.assertEqual(Path(original["stored_path"]).read_bytes(), b"original ks2")
+        self.assertEqual(Path(result["stored_path"]).read_bytes(), b"corrected ks2")
+
+    def test_revision_rejects_different_file_format(self):
+        original_path = self.root / "Проект.pdf"
+        revised_path = self.root / "Проект.docx"
+        original_path.write_bytes(b"pdf")
+        revised_path.write_bytes(b"docx")
+        original = document_storage.store_document(self.project_id, original_path, self.target)
+
+        with self.assertRaisesRegex(ValueError, "Формат новой редакции"):
+            document_storage.store_revision(
+                self.project_id, original["id"], revised_path, self.target
+            )
+
+        self.assertEqual(len(db.list_documents(self.project_id)), 1)
+
+    def test_revision_database_failure_removes_only_new_copy(self):
+        original_path = self.root / "Чертёж.pdf"
+        revised_path = self.root / "Чертёж_изм.pdf"
+        original_path.write_bytes(b"drawing one")
+        revised_path.write_bytes(b"drawing two")
+        original = document_storage.store_document(self.project_id, original_path, self.target)
+
+        with patch.object(db, "add_document", side_effect=RuntimeError("database unavailable")):
+            with self.assertRaises(RuntimeError):
+                document_storage.store_revision(
+                    self.project_id, original["id"], revised_path, self.target
+                )
+
+        self.assertTrue(Path(original["stored_path"]).is_file())
+        self.assertEqual(len(db.list_documents(self.project_id)), 1)
+        self.assertEqual([path.name for path in self.target.iterdir()], ["Чертёж.pdf"])
+
     def test_database_failure_rolls_back_copied_file(self):
         source = self.root / "rollback.pdf"
         source.write_bytes(b"rollback me")
@@ -77,6 +128,84 @@ class DocumentStorageTests(unittest.TestCase):
                 document_storage.store_document(self.project_id, source, self.target)
 
         self.assertFalse(self.target.exists() and any(self.target.iterdir()))
+
+
+    def test_store_document_rejects_directory_outside_storage(self):
+        source = self.root / "outside.pdf"
+        source.write_bytes(b"outside")
+        outside = self.root / "outside-folder"
+
+        with self.assertRaisesRegex(ValueError, "за пределами"):
+            document_storage.store_document(self.project_id, source, outside)
+
+        self.assertFalse(outside.exists())
+        self.assertEqual(db.list_documents(self.project_id), [])
+
+    def test_store_document_rejects_directory_for_another_project(self):
+        source = self.root / "wrong-project.pdf"
+        source.write_bytes(b"wrong project")
+        wrong_target = db.FILES_DIR / "999_Чужой объект"
+
+        with self.assertRaisesRegex(ValueError, "не соответствует"):
+            document_storage.store_document(self.project_id, source, wrong_target)
+
+        self.assertFalse(wrong_target.exists())
+
+    def test_store_document_rejects_missing_project(self):
+        source = self.root / "missing-project.pdf"
+        source.write_bytes(b"missing project")
+
+        with self.assertRaisesRegex(ValueError, "не найден"):
+            document_storage.store_document(999, source, db.FILES_DIR / "999_Удалённый объект")
+
+        self.assertFalse((db.FILES_DIR / "999_Удалённый объект").exists())
+
+    def test_store_document_rejects_symlink_escaping_storage(self):
+        source = self.root / "symlink.pdf"
+        source.write_bytes(b"symlink")
+        outside = self.root / "outside-symlink-target"
+        outside.mkdir()
+        link = db.FILES_DIR / f"{self.project_id}_Ссылка"
+        try:
+            link.symlink_to(outside, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("Создание символических ссылок недоступно в этой среде")
+
+        with self.assertRaisesRegex(ValueError, "за пределами"):
+            document_storage.store_document(self.project_id, source, link)
+
+        self.assertEqual(list(outside.iterdir()), [])
+
+    def test_revision_rejects_directory_different_from_base_document(self):
+        original_path = self.root / "Base.pdf"
+        revised_path = self.root / "Base-revised.pdf"
+        original_path.write_bytes(b"base")
+        revised_path.write_bytes(b"revision")
+        original = document_storage.store_document(self.project_id, original_path, self.target)
+        other_target = db.FILES_DIR / f"{self.project_id}_Другая папка"
+
+        with self.assertRaisesRegex(ValueError, "папку исходного документа"):
+            document_storage.store_revision(
+                self.project_id, original["id"], revised_path, other_target
+            )
+
+        self.assertFalse(other_target.exists())
+        self.assertEqual(len(db.list_documents(self.project_id)), 1)
+
+    def test_revision_rejects_directory_for_another_project(self):
+        original_path = self.root / "Base2.pdf"
+        revised_path = self.root / "Base2-revised.pdf"
+        original_path.write_bytes(b"base2")
+        revised_path.write_bytes(b"revision2")
+        original = document_storage.store_document(self.project_id, original_path, self.target)
+
+        with self.assertRaisesRegex(ValueError, "не соответствует"):
+            document_storage.store_revision(
+                self.project_id, original["id"], revised_path,
+                db.FILES_DIR / "999_Чужой объект"
+            )
+
+        self.assertEqual(len(db.list_documents(self.project_id)), 1)
 
 
 if __name__ == "__main__":

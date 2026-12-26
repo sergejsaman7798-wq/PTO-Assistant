@@ -1,7 +1,8 @@
 from pathlib import Path
+from datetime import date
 import tempfile
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QListWidget, QListWidgetItem, QStackedWidget, QLineEdit, QTextEdit,
@@ -19,13 +20,14 @@ from . import ks2_parser
 from . import drawing_references
 from . import document_generation
 from . import id_document_templates
+from . import normative_registry
 
 SAMPLES = [
     ("Договор и дополнительные соглашения", "Загрузи договор, приложения, сметы и дополнительные соглашения. Проверь состав и редакции."),
     ("Проектная документация", "Загрузи PDF проекта: планы, схемы, разрезы, узлы и спецификации. В этой версии хранение доступно; автоматический анализ чертежей ещё не реализован."),
     ("КС-2 и ведомости объёмов", "Добавляй КС-2 за каждый месяц отдельным файлом. В разделе «Реестр объёмов» можно связать договорные позиции с месячными отчётами, учитывать подтверждённые объёмы накопительно и выявлять повторный ввод. Значения пока проверяет и вносит инженер вручную."),
     ("Паспорта и сертификаты", "Документы качества материалов и оборудования. В этой версии они сохраняются в карточке объекта без автоматического распознавания."),
-    ("АОСР, схемы и журналы", "Исполнительные документы. Пока доступно централизованное хранение; генератор и нормативная проверка — следующий этап.")
+    ("АОСР, схемы и журналы", "Для отдельных типов ИД уже доступны проверяемые черновики DOCX. Состав и применимость нормативных оснований необходимо подтвердить по проекту, договору и фактическим работам.")
 ]
 
 class MainWindow(QMainWindow):
@@ -49,9 +51,18 @@ class MainWindow(QMainWindow):
         side.setObjectName("sidebar")
         side.setFixedWidth(235)
         sl = QVBoxLayout(side)
-        brand = QLabel("ПТО-АССИСТЕНТ")
-        brand.setObjectName("brand")
-        sl.addWidget(brand)
+        assets_dir = Path(__file__).resolve().parent / "assets"
+        icon_path = assets_dir / "app_icon.png"
+        # Use the exact same artwork in the sidebar and as the application icon.
+        if icon_path.exists():
+            self.setWindowIcon(QIcon(str(icon_path)))
+            logo = QLabel()
+            pixmap = QPixmap(str(icon_path))
+            logo.setPixmap(pixmap.scaled(205, 205, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            logo.setAlignment(Qt.AlignCenter)
+            logo.setContentsMargins(6, 8, 6, 4)
+            logo.setMinimumHeight(205)
+            sl.addWidget(logo)
         sub = QLabel("Рабочее место инженера")
         sub.setObjectName("muted")
         sl.addWidget(sub)
@@ -77,29 +88,44 @@ class MainWindow(QMainWindow):
         self.pages.addWidget(self._samples_page())
 
         self.setStyleSheet("""
-        QMainWindow { background: #f3f5f8; }
-        QWidget { font-family: Segoe UI; font-size: 10pt; color: #202a36; }
-        #sidebar { background: #182638; color: white; }
-        #sidebar QLabel { color: #dce5ef; padding: 4px 12px; }
-        #brand { font-size: 17pt; font-weight: 700; color: white; padding-top: 20px; }
-        #muted { color: #aab9c9; }
-        #sidebar QPushButton { text-align: left; color: #edf3fa; background: transparent; border: 0; padding: 12px; }
-        #sidebar QPushButton:hover { background: #2a4058; }
-        QPushButton { background: #245b91; color: white; border: 0; border-radius: 5px; padding: 7px 10px; min-height: 36px; }
-        QPushButton:hover { background: #1d4b78; }
-        QPushButton:disabled { background: #aab5c0; }
-        QLineEdit, QTextEdit, QComboBox { background: white; border: 1px solid #cbd4df; border-radius: 4px; padding: 6px; }
-        QTableWidget, QListWidget { background: white; border: 1px solid #d5dce5; border-radius: 5px; }
-        QGroupBox { font-weight: 600; border: 1px solid #d5dce5; border-radius: 6px; margin-top: 10px; padding: 10px; }
+        QMainWindow { background: #F8F2E2; }
+        QWidget { font-family: Segoe UI; font-size: 10pt; color: #29363D; }
+        #sidebar { background: #29363D; color: #F8F2E2; }
+        #sidebar QLabel { color: #F8F2E2; padding: 4px 12px; }
+        #muted { color: #D7D1C2; }
+        #sidebar QPushButton { text-align: left; color: #F8F2E2; background: transparent; border: 0; padding: 12px; }
+        #sidebar QPushButton:hover { background: #3A4B4D; }
+        QPushButton { background: #078D6D; color: #FFFCF3; border: 0; border-radius: 5px; padding: 8px 7px; min-height: 38px; font-size: 8.5pt; }
+        QPushButton:hover { background: #06765C; }
+        QPushButton:disabled { background: #B8B4A7; color: #F8F2E2; }
+        QLineEdit, QTextEdit, QComboBox { background: #FFFCF3; color: #29363D; border: 1px solid #D8D0BC; border-radius: 4px; padding: 6px; }
+        QTableWidget, QListWidget { background: #FFFCF3; color: #29363D; border: 1px solid #DED7C7; border-radius: 5px; }
+        QHeaderView::section { background: #EDE5D2; color: #29363D; border: 0; padding: 6px; }
+        QGroupBox { font-weight: 600; border: 1px solid #DED7C7; border-radius: 6px; margin-top: 10px; padding: 10px; }
         QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; }
         """)
+
+    def _layout_action_buttons(self):
+        if not hasattr(self, "action_grid"):
+            return
+        columns = 2 if self.width() < 1100 else 3
+        while self.action_grid.count():
+            self.action_grid.takeAt(0)
+        for index, button in enumerate(self.action_buttons):
+            self.action_grid.addWidget(button, index // columns, index % columns)
+        for column in range(3):
+            self.action_grid.setColumnStretch(column, 1 if column < columns else 0)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._layout_action_buttons()
 
     def page_header(self, title, description):
         w = QWidget()
         l = QVBoxLayout(w)
         l.setContentsMargins(24, 20, 24, 12)
         t = QLabel(title); t.setStyleSheet("font-size:20pt;font-weight:700;")
-        d = QLabel(description); d.setStyleSheet("color:#647386;")
+        d = QLabel(description); d.setStyleSheet("color:#68736E;")
         l.addWidget(t); l.addWidget(d)
         return w
 
@@ -122,7 +148,7 @@ class MainWindow(QMainWindow):
         bl.addWidget(self.project_table,1)
         buttons = QHBoxLayout()
         open_btn = QPushButton("Открыть объект"); open_btn.clicked.connect(self.open_documents)
-        del_btn = QPushButton("Удалить объект"); del_btn.setStyleSheet("background:#a33d3d;"); del_btn.clicked.connect(self.remove_project)
+        del_btn = QPushButton("Удалить объект"); del_btn.setStyleSheet("background:#5D4A45;"); del_btn.clicked.connect(self.remove_project)
         buttons.addWidget(open_btn); buttons.addWidget(del_btn); buttons.addStretch()
         bl.addLayout(buttons)
         layout.addWidget(body,1)
@@ -144,6 +170,7 @@ class MainWindow(QMainWindow):
             QPushButton("Анализ реквизитов"),
             QPushButton("Сводка по объекту"),
             QPushButton("История версий"),
+            QPushButton("Загрузить новую редакцию"),
             QPushButton("Создать резервную копию"),
             QPushButton("Восстановить из копии"),
             QPushButton("Реестр объёмов"),
@@ -156,23 +183,25 @@ class MainWindow(QMainWindow):
             self.analyze_selected_document,
             self.show_project_profile,
             self.show_document_history,
+            self.upload_document_revision,
             self.create_backup,
             self.restore_backup,
             self.open_quantity_register,
             self.generate_document_draft,
             self.add_documents,
         ]
-        action_grid = QGridLayout()
+        self.action_grid = QGridLayout()
+        action_grid = self.action_grid
+        self.action_buttons = action_buttons
         action_grid.setHorizontalSpacing(8)
         action_grid.setVerticalSpacing(8)
-        for index, (button, callback) in enumerate(zip(action_buttons, callbacks)):
+        for button, callback in zip(action_buttons, callbacks):
             button.clicked.connect(callback)
             button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             button.setMinimumHeight(42)
+            button.setMinimumWidth(0)
             button.setToolTip(button.text())
-            action_grid.addWidget(button, index // 3, index % 3)
-        for column in range(3):
-            action_grid.setColumnStretch(column, 1)
+        self._layout_action_buttons()
         top.addLayout(action_grid)
         bl.addLayout(top)
         self.doc_table = QTableWidget(0,6)
@@ -184,7 +213,9 @@ class MainWindow(QMainWindow):
         nl = QVBoxLayout(note_group)
         self.note_edit = QTextEdit(); self.note_edit.setPlaceholderText("Например: запросить актуальную спецификацию у проектировщика…")
         save_note = QPushButton("Сохранить заметку"); save_note.clicked.connect(self.save_note)
-        nl.addWidget(self.note_edit); nl.addWidget(save_note)
+        notes_button = QPushButton("Открыть заметки объекта")
+        notes_button.clicked.connect(self.open_notes_manager)
+        nl.addWidget(self.note_edit); nl.addWidget(save_note); nl.addWidget(notes_button)
         bl.addWidget(note_group)
         layout.addWidget(body,1)
         return page
@@ -198,9 +229,112 @@ class MainWindow(QMainWindow):
             gl = QVBoxLayout(group)
             gl.addWidget(QLabel(description))
             bl.addWidget(group)
+        registry_group = QGroupBox("Реестр нормативных документов")
+        registry_layout = QVBoxLayout(registry_group)
+        registry_layout.addWidget(QLabel(
+            "Просмотр подтверждённых реквизитов, редакций, дат действия и официальных источников. "
+            "Реестр показывает только временной статус и не определяет применимость нормы к конкретным работам."
+        ))
+        registry_button = QPushButton("Открыть реестр нормативных документов")
+        registry_button.clicked.connect(self.show_normative_registry)
+        registry_layout.addWidget(registry_button)
+        bl.addWidget(registry_group)
         bl.addStretch()
         layout.addWidget(body,1)
         return page
+
+    def show_normative_registry(self):
+        documents = normative_registry.list_documents()
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Реестр нормативных документов")
+        dlg.resize(980, 620)
+        layout = QVBoxLayout(dlg)
+        warning = QLabel(
+            "Важно: статус «действует» означает только проверку временных метаданных. "
+            "Применимость, обязательность и соответствие конкретным работам автоматически не подтверждаются."
+        )
+        warning.setWordWrap(True)
+        warning.setStyleSheet("background:#F1E7CB;color:#554C3D;padding:10px;border-radius:4px;")
+        layout.addWidget(warning)
+        table = QTableWidget(0, 5)
+        table.setHorizontalHeaderLabels(["Обозначение", "Редакция с", "Действует с", "Действует по", "Метаданные проверены"])
+        table.setSelectionBehavior(QTableWidget.SelectRows)
+        table.setEditTriggers(QTableWidget.NoEditTriggers)
+        table.setSelectionMode(QTableWidget.SingleSelection)
+        table.horizontalHeader().setStretchLastSection(True)
+        details = QTextEdit()
+        details.setReadOnly(True)
+        details.setMinimumHeight(190)
+        layout.addWidget(table, 3)
+        layout.addWidget(QLabel("Сведения о выбранном документе"))
+        layout.addWidget(details, 2)
+
+        def show_details(row, _column=0):
+            if row < 0 or row >= len(documents):
+                details.clear()
+                return
+            record = documents[row]
+            status = normative_registry.validity_status(record, date.today())
+            status_labels = {
+                "active": "ВРЕМЕННОЙ СТАТУС: ДЕЙСТВУЕТ ПО ПРОВЕРЕННЫМ МЕТАДАННЫМ",
+                "not_yet_effective": "ЕЩЁ НЕ ВСТУПИЛ В СИЛУ",
+                "expired": "СРОК ДЕЙСТВИЯ ИСТЁК",
+                "not_verified_for_date": "СТАТУС НЕ ПОДТВЕРЖДЁН НА ТЕКУЩУЮ ДАТУ — ОБНОВИТЕ РЕЕСТР",
+            }
+            amendments = record.get("amendments", [])
+            amendment_lines = [
+                f"• {item.get('designation', 'Изменение')} — действует с {item.get('effective_from', 'дата не указана')}: {item.get('scope', '')}"
+                for item in amendments
+            ]
+            lines = [
+                record.get("title", ""),
+                "",
+                status_labels.get(status, status),
+                f"Вид документа: {record.get('document_type', 'не указан')}",
+                f"Издатель: {record.get('issuer', 'не указан')}",
+                f"Принят: {record.get('adopted_on', 'не указана')}",
+                f"Дата регистрации: {record.get('registered_on', 'не указана')}",
+                f"Вступил в силу: {record.get('effective_from', 'не указана')}",
+                f"Действует по: {record.get('effective_until') or 'конечная дата в реестре не установлена'}",
+                f"Текущая редакция с: {record.get('edition_effective_from', 'не установлена')}",
+                f"Метаданные проверены: {record.get('metadata_verified_on', 'не указана')}",
+                "",
+                "Область документа (кратко):",
+                record.get("scope_summary", "Не указана"),
+                "",
+                "Правило применимости:",
+                "Требуется отдельная проверка по виду работ, проекту и договору. Реестр не делает автоматического вывода о применимости.",
+                "",
+                "Изменения:",
+                *(amendment_lines or ["В реестре отдельные изменения не указаны."]),
+                "",
+                "Официальный источник:",
+                record.get("official_text_url") or record.get("official_url") or "Не указан",
+            ]
+            details.setPlainText("\n".join(lines))
+
+        for row, record in enumerate(documents):
+            table.insertRow(row)
+            values = [
+                record.get("designation", ""),
+                record.get("edition_effective_from") or "—",
+                record.get("effective_from") or "—",
+                record.get("effective_until") or "не установлена",
+                record.get("metadata_verified_on") or "—",
+            ]
+            for column, value in enumerate(values):
+                table.setItem(row, column, QTableWidgetItem(str(value)))
+        table.resizeColumnsToContents()
+        table.itemSelectionChanged.connect(
+            lambda: show_details(table.currentRow(), 0)
+        )
+        if documents:
+            table.selectRow(0)
+        buttons = QDialogButtonBox(QDialogButtonBox.Close)
+        buttons.rejected.connect(dlg.reject)
+        buttons.accepted.connect(dlg.accept)
+        layout.addWidget(buttons)
+        dlg.exec()
 
     def refresh_projects(self):
         if not hasattr(self, "project_table"): return
@@ -586,7 +720,7 @@ class MainWindow(QMainWindow):
                     segments, source_id, register["items"]
                 )
             except Exception as exc:
-                QMessageBox.warning(dlg, "Импорт КС-2", f"Не удалось разобрать документ:\\n{exc}")
+                QMessageBox.warning(dlg, "Импорт КС-2", f"Не удалось разобрать документ:\n{exc}")
                 return
 
             if not candidates:
@@ -682,9 +816,9 @@ class MainWindow(QMainWindow):
             refresh()
             summary = f"Добавлено строк в черновик: {added}."
             if errors:
-                summary += "\\n\\nНе добавлены:\\n" + "\\n".join(errors[:12])
+                summary += "\n\nНе добавлены:\n" + "\n".join(errors[:12])
                 if len(errors) > 12:
-                    summary += f"\\nИ ещё ошибок: {len(errors) - 12}."
+                    summary += f"\nИ ещё ошибок: {len(errors) - 12}."
             QMessageBox.information(dlg, "Результат импорта КС-2", summary)
 
         def manage_drawing_reference():
@@ -883,7 +1017,8 @@ class MainWindow(QMainWindow):
         kind = QComboBox()
         kind.addItems([
             "АОСР — рабочая заготовка",
-            "Исполнительная схема — рабочая заготовка",
+            "Исполнительная геодезическая схема фактического положения — рабочая заготовка",
+            "Исполнительная схема результатов работ / профиль сети — рабочая заготовка",
             "Журнал работ — рабочая заготовка",
             "Произвольный документ ИД — черновик",
         ])
@@ -955,7 +1090,12 @@ class MainWindow(QMainWindow):
 
             fields_group = QGroupBox("Специализированные реквизиты")
             fields_form = QFormLayout(fields_group)
+            common_labels = {label.casefold() for label in widgets}
             for label in template["fields"]:
+                # Общие реквизиты (например, даты начала/окончания) уже есть
+                # в верхней части формы. Не показываем второй такой же ввод.
+                if label.casefold() in common_labels:
+                    continue
                 field_widget = QLineEdit()
                 field_widget.setPlaceholderText("Заполни по проверенным исходным документам")
                 field_widget.setText(field_values.get(label, ""))
@@ -980,7 +1120,8 @@ class MainWindow(QMainWindow):
         def update_title(index):
             defaults = [
                 "Акт освидетельствования скрытых работ — черновик",
-                "Исполнительная схема — черновик",
+                "Исполнительная геодезическая схема фактического положения — черновик",
+                "Исполнительная схема результатов работ / профиль сети — черновик",
                 "Журнал работ — черновик",
                 "Исполнительная документация — черновик",
             ]
@@ -1190,6 +1331,53 @@ class MainWindow(QMainWindow):
         if messages:
             QMessageBox.information(self, "Результат добавления", "\n\n".join(messages))
 
+    def upload_document_revision(self):
+        """Добавляет файл как следующую редакцию выбранного документа, не перезаписывая оригинал."""
+        row = self.doc_table.currentRow()
+        if row < 0:
+            QMessageBox.information(self, "Новая редакция", "Сначала выбери документ в таблице.")
+            return
+        cell = self.doc_table.item(row, 0)
+        document_id = cell.data(Qt.UserRole) if cell else None
+        if not document_id:
+            QMessageBox.warning(self, "Новая редакция", "Не удалось определить выбранный документ.")
+            return
+        source_path, _ = QFileDialog.getOpenFileName(
+            self, "Выбрать новую редакцию документа", "",
+            "Документы (*.pdf *.docx *.xlsx *.txt *.csv *.jpg *.jpeg *.png *.tif *.tiff *.bmp);;Все файлы (*.*)"
+        )
+        if not source_path:
+            return
+        base = next((item for item in db.list_documents(self.current_project_id)
+                     if item["id"] == document_id), None)
+        if base is None:
+            QMessageBox.warning(self, "Новая редакция", "Исходная запись документа не найдена.")
+            return
+        answer = QMessageBox.question(
+            self, "Добавить редакцию",
+            "Файл будет сохранён как новая редакция выбранного документа. "
+            "Предыдущие редакции останутся в истории. Для КС-2 и чертежей "
+            "связанные объёмы и исполнительные документы автоматически не переписываются.\n\n"
+            f"Документ: {base['original_name']}\nНовый файл: {Path(source_path).name}\n\nПродолжить?",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No
+        )
+        if answer != QMessageBox.Yes:
+            return
+        try:
+            result = document_storage.store_revision(
+                self.current_project_id, document_id, source_path,
+                Path(base["stored_path"]).parent
+            )
+            self.refresh_documents()
+            QMessageBox.information(
+                self, "Редакция добавлена",
+                f"Добавлена редакция № {result['version_number']} документа «{base['original_name']}».\n"
+                "Она сохранена отдельно; предыдущие версии не изменены. "
+                "Проверь содержимое и вручную актуализируй связанные данные."
+            )
+        except Exception as exc:
+            QMessageBox.warning(self, "Не удалось добавить редакцию", str(exc))
+
     def index_selected_document(self):
         row = self.doc_table.currentRow()
         if row < 0:
@@ -1290,6 +1478,116 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, f"Найдено фрагментов: {len(matches)}", text[:12000])
         except Exception as exc:
             QMessageBox.warning(self, "Ошибка поиска", str(exc))
+
+    def open_notes_manager(self):
+        if not self.current_project_id:
+            QMessageBox.information(self, "Заметки объекта", "Сначала открой строительный объект.")
+            return
+
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Заметки объекта")
+        dlg.resize(820, 560)
+        layout = QVBoxLayout(dlg)
+        layout.addWidget(QLabel("Сохранённые заметки. При редактировании и удалении предыдущий текст сохраняется в истории."))
+
+        notes_list = QListWidget()
+        preview = QTextEdit()
+        preview.setReadOnly(True)
+        preview.setPlaceholderText("Выбери заметку, чтобы посмотреть её текст.")
+        layout.addWidget(notes_list, 2)
+        layout.addWidget(QLabel("Содержимое заметки"))
+        layout.addWidget(preview, 3)
+
+        def refresh_notes(select_id=None):
+            notes_list.clear()
+            for note in db.list_notes(self.current_project_id):
+                stamp = note["updated_at"] or note["created_at"]
+                label = f'{note["created_at"]} — {stamp} — {note["body"][:65].replace(chr(10), " ")}'
+                item = QListWidgetItem(label)
+                item.setData(Qt.UserRole, note["id"])
+                notes_list.addItem(item)
+                if select_id == note["id"]:
+                    notes_list.setCurrentItem(item)
+            if notes_list.count() and notes_list.currentRow() < 0:
+                notes_list.setCurrentRow(0)
+            show_selected()
+
+        def selected_note():
+            item = notes_list.currentItem()
+            note_id = item.data(Qt.UserRole) if item else None
+            if note_id is None:
+                return None
+            return next((n for n in db.list_notes(self.current_project_id) if n["id"] == note_id), None)
+
+        def show_selected(*_):
+            note = selected_note()
+            preview.setPlainText(note["body"] if note else "")
+
+        notes_list.currentItemChanged.connect(show_selected)
+
+        buttons = QHBoxLayout()
+        edit_btn = QPushButton("Редактировать")
+        history_btn = QPushButton("История изменений")
+        delete_btn = QPushButton("Удалить заметку")
+        close_btn = QPushButton("Закрыть")
+        for button in (edit_btn, history_btn, delete_btn, close_btn):
+            buttons.addWidget(button)
+        layout.addLayout(buttons)
+
+        def edit_selected():
+            note = selected_note()
+            if not note:
+                QMessageBox.information(dlg, "Редактирование", "Выбери заметку.")
+                return
+            body, accepted = QInputDialog.getMultiLineText(
+                dlg, "Редактировать заметку", "Текст заметки:", note["body"]
+            )
+            if not accepted:
+                return
+            try:
+                db.update_note(note["id"], body)
+                refresh_notes(note["id"])
+            except Exception as exc:
+                QMessageBox.warning(dlg, "Не удалось сохранить", str(exc))
+
+        def show_history():
+            note = selected_note()
+            if not note:
+                QMessageBox.information(dlg, "История заметки", "Выбери заметку.")
+                return
+            history = db.list_note_history(note["id"])
+            if not history:
+                QMessageBox.information(dlg, "История заметки", "Изменений пока нет.")
+                return
+            lines = [
+                f'{entry["saved_at"]}\n{entry["body"]}'
+                for entry in history
+            ]
+            QMessageBox.information(dlg, "История изменений заметки", "\n\n".join(lines)[:20000])
+
+        def delete_selected():
+            note = selected_note()
+            if not note:
+                QMessageBox.information(dlg, "Удаление", "Выбери заметку.")
+                return
+            answer = QMessageBox.question(
+                dlg, "Удалить заметку",
+                "Убрать заметку из активного списка? Её текст останется в истории объекта.",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No
+            )
+            if answer == QMessageBox.Yes:
+                try:
+                    db.delete_note(note["id"])
+                    refresh_notes()
+                except Exception as exc:
+                    QMessageBox.warning(dlg, "Не удалось удалить", str(exc))
+
+        edit_btn.clicked.connect(edit_selected)
+        history_btn.clicked.connect(show_history)
+        delete_btn.clicked.connect(delete_selected)
+        close_btn.clicked.connect(dlg.accept)
+        refresh_notes()
+        dlg.exec()
 
     def save_note(self):
         body = self.note_edit.toPlainText().strip()

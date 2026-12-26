@@ -2,14 +2,15 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from docx import Document
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from app import database as db, document_storage
-from app.document_generation import DraftDocumentError, generate_draft_docx
+from app import database as db, document_storage, id_document_templates
+from app.document_generation import DraftDocumentError, generate_draft_docx, _normative_status_rows
 
 
 class DraftDocumentGenerationTests(unittest.TestCase):
@@ -197,9 +198,10 @@ class DraftDocumentGenerationTests(unittest.TestCase):
             "Единицы измерения и точность измерений",
             "Метод и дата выполнения измерений",
             "Использованные приборы и сведения об их поверке",
-            "Сопоставление с проектными решениями и зафиксированные отклонения",
-            "Документ согласования отклонений",
-            "Исполнитель исполнительной съёмки",
+            "Сопоставление с проектными решениями",
+            "Зафиксированные отступления и сведения об их согласовании (если имеются)",
+            "Документ согласования отступлений с лицом, подготовившим проектную документацию",
+            "Исполнитель съёмки и организация",
             "не утверждением об обязательном составе",
             "НЕ ЗАПОЛНЕНО",
             "лист КЖ-3, фрагмент 2",
@@ -278,6 +280,188 @@ class DraftDocumentGenerationTests(unittest.TestCase):
             "НЕ ЗАПОЛНЕНО",
             table_values["Фактические геометрические параметры и измеренные значения"],
         )
+
+
+
+    def test_aosr_template_tracks_order_344_sample_and_exposes_normative_basis(self):
+        template = id_document_templates.get_document_template("АОСР — рабочая заготовка")
+        self.assertEqual(template["key"], "aosr")
+        required_fields = (
+            "Застройщик / технический заказчик / лицо, ответственное за эксплуатацию / региональный оператор",
+            "Представитель застройщика / технического заказчика по строительному контролю (должность, Ф.И.О., НРС при необходимости, полномочия)",
+            "Представитель лица, выполнившего освидетельствуемые работы (если работы выполнялись иным лицом)",
+            "Документы, подтверждающие соответствие работ (исполнительные схемы, чертежи, экспертизы, обследования, лабораторные и иные испытания)",
+            "Технические регламенты, иные нормативные правовые акты и структурные единицы, а также разделы проектной / рабочей документации",
+            "Количество экземпляров (для бумажного документа)",
+        )
+        for label in required_fields:
+            self.assertIn(label, template["fields"])
+        for heading in (
+            "Результаты осмотра, измерений и испытаний",
+            "Последующие работы",
+            "Приложения и подтверждающие документы",
+        ):
+            self.assertIn(heading, template["sections"])
+        self.assertEqual(
+            template["normative_basis"][0]["designation"],
+            "Приказ Минстроя России от 16.05.2023 № 344/пр",
+        )
+        self.assertEqual(
+            template["normative_basis"][0]["edition_effective_from"],
+            "2026-03-01",
+        )
+
+    def test_aosr_draft_displays_reference_sources_without_claiming_applicability(self):
+        output = self.root / "output" / "aosr_normative_basis.docx"
+        generate_draft_docx(
+            self.project_id,
+            "АОСР — рабочая заготовка",
+            "АОСР — черновик",
+            fields=[{"label": "Номер акта", "value": "АОСР-TEST-01"}],
+            sections=[],
+            output_path=output,
+        )
+        parsed = Document(str(output))
+        text = "\\n".join(p.text for p in parsed.paragraphs)
+        for table in parsed.tables:
+            text += "\\n" + "\\n".join(
+                cell.text for row in table.rows for cell in row.cells
+            )
+        self.assertIn("Нормативные источники и проверка временного статуса", text)
+        self.assertIn("Приказ Минстроя России № 344/пр", text)
+        self.assertIn("не подтверждает применимость", text)
+        self.assertIn("проверка выполнена на дату", text.lower())
+        self.assertIn("Редакция/изменение действует с: 2026-03-01", text)
+        self.assertIn("Метаданные проверены по состоянию на: 2026-12-26", text)
+        self.assertIn("ВРЕМЕННОЙ СТАТУС: ДЕЙСТВУЕТ", text)
+
+    def test_unknown_normative_reference_is_explicitly_flagged(self):
+        rows = _normative_status_rows(
+            [{
+                "registry_id": "missing-standard",
+                "designation": "Неизвестный СП",
+                "reference": "пункт 1",
+                "source_url": "https://example.invalid",
+            }],
+            "2026-12-26",
+        )
+        self.assertEqual(rows[0]["status"], "unknown_normative")
+        self.assertIn("НЕТ В РЕЕСТРЕ", rows[0]["status_label"])
+        self.assertEqual(rows[0]["verified_on"], "не установлена")
+        self.assertEqual(rows[0]["edition_effective_from"], "не установлена")
+
+    def test_not_yet_effective_and_expired_norms_have_distinct_status_labels(self):
+        fake_record = {
+            "designation": "Тестовый норматив",
+            "metadata_verified_on": "2030-01-01",
+            "official_url": "https://example.invalid",
+        }
+        basis = [{"registry_id": "test-record", "reference": "пункт 2"}]
+        with patch("app.document_generation.normative_registry.get_document", return_value=fake_record), \
+             patch("app.document_generation.normative_registry.validity_status", side_effect=["not_yet_effective", "expired"]):
+            before = _normative_status_rows(basis, "2026-12-26")[0]
+            after = _normative_status_rows(basis, "2026-12-27")[0]
+        self.assertEqual(before["status"], "not_yet_effective")
+        self.assertIn("ЕЩЁ НЕ ВСТУПИЛ", before["status_label"])
+        self.assertEqual(after["status"], "expired")
+        self.assertIn("СРОК ДЕЙСТВИЯ ИСТЁК", after["status_label"])
+
+
+    def test_geodetic_scheme_is_separate_and_tracks_order_344_item_8(self):
+        template = id_document_templates.get_document_template(
+            "Исполнительная геодезическая схема фактического положения — рабочая заготовка"
+        )
+        self.assertEqual(template["key"], "executive_geodetic_scheme")
+        self.assertIn("пункт 8", template["normative_basis"][0]["reference"])
+        for label in (
+            "Фактические плановые координаты характерных точек",
+            "Фактические высотные отметки характерных точек",
+            "Разбивочная основа, система координат и система высот",
+            "Точность измерений и оценка погрешности",
+            "Геодезические приборы, заводские номера и сведения о поверке / калибровке",
+        ):
+            self.assertIn(label, template["fields"])
+        self.assertIn("applicability_note", template)
+        self.assertNotIn(
+            "Профиль участка сети: длины, уклоны, глубины, отметки лотка / верха и характерные точки (если применимо)",
+            template["fields"],
+        )
+
+    def test_results_scheme_is_separate_and_tracks_order_344_item_9(self):
+        template = id_document_templates.get_document_template(
+            "Исполнительная схема результатов работ / профиль сети — рабочая заготовка"
+        )
+        self.assertEqual(template["key"], "executive_results_scheme")
+        self.assertIn("пункт 9", template["normative_basis"][0]["reference"])
+        for label in (
+            "Результаты выполненных работ и фактические параметры",
+            "Профиль участка сети: длины, уклоны, глубины, отметки лотка / верха и характерные точки (если применимо)",
+            "Выявленные отступления от проектной документации",
+            "Реквизиты письменного согласования отступлений с лицом, подготовившим проектную документацию",
+        ):
+            self.assertIn(label, template["fields"])
+        self.assertIn("проектировщиком", template["applicability_note"].lower())
+        self.assertEqual(
+            [item["registry_id"] for item in template["normative_basis"]],
+            ["ru-minstroy-344-pr-2023"],
+        )
+        self.assertIn("СП 126.13330.2017 и ГОСТ Р 51872-2024 не назначаются автоматически",
+                      template["applicability_note"])
+        self.assertNotIn(
+            "Фактические плановые координаты характерных точек",
+            template["fields"],
+        )
+
+    def test_legacy_executive_scheme_alias_and_template_copies_are_preserved(self):
+        legacy = id_document_templates.get_document_template(
+            "Исполнительная схема — рабочая заготовка"
+        )
+        self.assertEqual(legacy["key"], "executive_scheme")
+        legacy["fields"].append("TEST MUTATION")
+        fresh = id_document_templates.get_document_template("Исполнительная схема")
+        self.assertNotIn("TEST MUTATION", fresh["fields"])
+        geodetic = id_document_templates.get_document_template("геодезическая схема")
+        geodetic["normative_basis"][0]["reference"] = "MUTATED"
+        fresh_geodetic = id_document_templates.get_document_template("геодезическая схема")
+        self.assertIn("пункт 8", fresh_geodetic["normative_basis"][0]["reference"])
+
+
+
+    def test_scheme_specific_applicability_cautions_are_written_into_docx(self):
+        cases = (
+            (
+                "Исполнительная геодезическая схема фактического положения — рабочая заготовка",
+                "geodetic_caution.docx",
+                "систему координат и высот",
+                "пункт 8",
+            ),
+            (
+                "Исполнительная схема результатов работ / профиль сети — рабочая заготовка",
+                "results_caution.docx",
+                "согласованных с проектировщиком отступлений",
+                "пункт 9",
+            ),
+        )
+        for document_type, filename, expected_note, expected_item in cases:
+            output = self.root / "output" / filename
+            generate_draft_docx(
+                self.project_id,
+                document_type,
+                "Исполнительная схема — черновик",
+                fields=[],
+                sections=[],
+                output_path=output,
+            )
+            parsed = Document(str(output))
+            full_text = "\\n".join(p.text for p in parsed.paragraphs)
+            for table in parsed.tables:
+                full_text += "\\n" + "\\n".join(
+                    cell.text for row in table.rows for cell in row.cells
+                )
+            self.assertIn("Особенности применимости шаблона", full_text)
+            self.assertIn(expected_note, full_text)
+            self.assertIn(expected_item, full_text)
+
 
 
 if __name__ == "__main__":

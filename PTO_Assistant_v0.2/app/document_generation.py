@@ -15,6 +15,46 @@ from docx.shared import Inches, Pt
 
 from . import database as db
 from . import id_document_templates
+from . import normative_registry
+
+
+_NORMATIVE_STATUS_LABELS = {
+    "active": "ВРЕМЕННОЙ СТАТУС: ДЕЙСТВУЕТ ПО ПРОВЕРЕННЫМ МЕТАДАННЫМ",
+    "not_yet_effective": "ЕЩЁ НЕ ВСТУПИЛ В СИЛУ",
+    "expired": "СРОК ДЕЙСТВИЯ ИСТЁК",
+    "not_verified_for_date": "СТАТУС НЕ ПОДТВЕРЖДЁН НА ЭТУ ДАТУ — ТРЕБУЕТСЯ ОБНОВИТЬ РЕЕСТР",
+    "unknown_normative": "НЕТ В РЕЕСТРЕ — ТРЕБУЕТСЯ ПРОВЕРКА НОРМАТИВНОГО ДОКУМЕНТА",
+}
+
+
+def _normative_status_rows(normative_basis, as_of):
+    """Связывает ссылки шаблона с реестром и возвращает только временной статус."""
+    rows = []
+    for item in normative_basis or []:
+        registry_id = item.get("registry_id")
+        record = normative_registry.get_document(registry_id) if registry_id else None
+        if record is None:
+            status = "unknown_normative"
+            verified_on = "не установлена"
+            designation = item.get("designation", "Нормативный документ без обозначения")
+            source_url = item.get("source_url", "")
+            edition_effective_from = item.get("edition_effective_from", "не установлена")
+        else:
+            status = normative_registry.validity_status(record, as_of)
+            verified_on = record.get("metadata_verified_on", "не установлена")
+            edition_effective_from = record.get("edition_effective_from", "не установлена")
+            designation = record["designation"]
+            source_url = record.get("official_text_url") or record.get("official_url") or item.get("source_url", "")
+        rows.append({
+            "designation": designation,
+            "reference": item.get("reference", ""),
+            "status": status,
+            "status_label": _NORMATIVE_STATUS_LABELS[status],
+            "verified_on": verified_on,
+            "edition_effective_from": edition_effective_from,
+            "source_url": source_url,
+        })
+    return rows
 
 
 class DraftDocumentError(ValueError):
@@ -139,6 +179,34 @@ def generate_draft_docx(project_id, document_type, title, fields, sections,
     document.add_paragraph(
         "Подготовлено: " + datetime.now().astimezone().isoformat(timespec="minutes")
     )
+
+    normative_basis = template.get("normative_basis", []) if template else []
+    if normative_basis:
+        check_date = datetime.now().astimezone().date()
+        status_rows = _normative_status_rows(normative_basis, check_date)
+        document.add_heading("Нормативные источники и проверка временного статуса", level=1)
+        document.add_paragraph(
+            "Проверка выполнена на дату: " + check_date.isoformat() + ". "
+            "Результат отражает только временной статус по метаданным реестра. "
+            "Он не подтверждает применимость нормы к конкретным работам, проекту "
+            "или договору и не подтверждает соответствие документа. "
+            "Применимость и соответствие требуют отдельной инженерной проверки."
+        )
+        applicability_note = template.get("applicability_note", "").strip()
+        if applicability_note:
+            note_paragraph = document.add_paragraph()
+            note_paragraph.add_run("Особенности применимости шаблона: ").bold = True
+            note_paragraph.add_run(applicability_note)
+        for item in status_rows:
+            paragraph = document.add_paragraph(style="List Bullet")
+            paragraph.add_run(
+                f"{item['designation']} — {item['reference']}. "
+                f"{item['status_label']}. "
+                f"Редакция/изменение действует с: {item['edition_effective_from']}. "
+                f"Метаданные проверены по состоянию на: {item['verified_on']}. "
+            ).bold = True
+            if item["source_url"]:
+                paragraph.add_run(f"Источник: {item['source_url']}")
 
     document.add_heading("Реквизиты и исходные данные", level=1)
     if normalized_fields:
