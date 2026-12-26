@@ -2,7 +2,7 @@ from pathlib import Path
 from datetime import date
 import tempfile
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QIcon, QPixmap
 from PySide6.QtWidgets import (
     QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QListWidget, QListWidgetItem, QStackedWidget, QLineEdit, QTextEdit,
@@ -51,9 +51,18 @@ class MainWindow(QMainWindow):
         side.setObjectName("sidebar")
         side.setFixedWidth(235)
         sl = QVBoxLayout(side)
-        brand = QLabel("ПТО-АССИСТЕНТ")
-        brand.setObjectName("brand")
-        sl.addWidget(brand)
+        assets_dir = Path(__file__).resolve().parent / "assets"
+        logo_path = assets_dir / "logo.png"
+        icon_path = assets_dir / "app_icon.png"
+        if logo_path.exists():
+            logo = QLabel()
+            pixmap = QPixmap(str(logo_path))
+            logo.setPixmap(pixmap.scaled(205, 205, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            logo.setAlignment(Qt.AlignCenter)
+            logo.setContentsMargins(6, 8, 6, 4)
+            sl.addWidget(logo)
+        if icon_path.exists():
+            self.setWindowIcon(QIcon(str(icon_path)))
         sub = QLabel("Рабочее место инженера")
         sub.setObjectName("muted")
         sl.addWidget(sub)
@@ -79,20 +88,20 @@ class MainWindow(QMainWindow):
         self.pages.addWidget(self._samples_page())
 
         self.setStyleSheet("""
-        QMainWindow { background: #f3f5f8; }
-        QWidget { font-family: Segoe UI; font-size: 10pt; color: #202a36; }
-        #sidebar { background: #182638; color: white; }
-        #sidebar QLabel { color: #dce5ef; padding: 4px 12px; }
-        #brand { font-size: 17pt; font-weight: 700; color: white; padding-top: 20px; }
-        #muted { color: #aab9c9; }
-        #sidebar QPushButton { text-align: left; color: #edf3fa; background: transparent; border: 0; padding: 12px; }
-        #sidebar QPushButton:hover { background: #2a4058; }
-        QPushButton { background: #245b91; color: white; border: 0; border-radius: 5px; padding: 7px 10px; min-height: 36px; }
-        QPushButton:hover { background: #1d4b78; }
-        QPushButton:disabled { background: #aab5c0; }
-        QLineEdit, QTextEdit, QComboBox { background: white; border: 1px solid #cbd4df; border-radius: 4px; padding: 6px; }
-        QTableWidget, QListWidget { background: white; border: 1px solid #d5dce5; border-radius: 5px; }
-        QGroupBox { font-weight: 600; border: 1px solid #d5dce5; border-radius: 6px; margin-top: 10px; padding: 10px; }
+        QMainWindow { background: #F8F2E2; }
+        QWidget { font-family: Segoe UI; font-size: 10pt; color: #29363D; }
+        #sidebar { background: #29363D; color: #F8F2E2; }
+        #sidebar QLabel { color: #F8F2E2; padding: 4px 12px; }
+        #muted { color: #D7D1C2; }
+        #sidebar QPushButton { text-align: left; color: #F8F2E2; background: transparent; border: 0; padding: 12px; }
+        #sidebar QPushButton:hover { background: #3A4B4D; }
+        QPushButton { background: #078D6D; color: #FFFCF3; border: 0; border-radius: 5px; padding: 8px 11px; min-height: 38px; font-size: 9pt; }
+        QPushButton:hover { background: #06765C; }
+        QPushButton:disabled { background: #B8B4A7; color: #F8F2E2; }
+        QLineEdit, QTextEdit, QComboBox { background: #FFFCF3; color: #29363D; border: 1px solid #D8D0BC; border-radius: 4px; padding: 6px; }
+        QTableWidget, QListWidget { background: #FFFCF3; color: #29363D; border: 1px solid #DED7C7; border-radius: 5px; }
+        QHeaderView::section { background: #EDE5D2; color: #29363D; border: 0; padding: 6px; }
+        QGroupBox { font-weight: 600; border: 1px solid #DED7C7; border-radius: 6px; margin-top: 10px; padding: 10px; }
         QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; }
         """)
 
@@ -101,7 +110,7 @@ class MainWindow(QMainWindow):
         l = QVBoxLayout(w)
         l.setContentsMargins(24, 20, 24, 12)
         t = QLabel(title); t.setStyleSheet("font-size:20pt;font-weight:700;")
-        d = QLabel(description); d.setStyleSheet("color:#647386;")
+        d = QLabel(description); d.setStyleSheet("color:#68736E;")
         l.addWidget(t); l.addWidget(d)
         return w
 
@@ -124,7 +133,7 @@ class MainWindow(QMainWindow):
         bl.addWidget(self.project_table,1)
         buttons = QHBoxLayout()
         open_btn = QPushButton("Открыть объект"); open_btn.clicked.connect(self.open_documents)
-        del_btn = QPushButton("Удалить объект"); del_btn.setStyleSheet("background:#a33d3d;"); del_btn.clicked.connect(self.remove_project)
+        del_btn = QPushButton("Удалить объект"); del_btn.setStyleSheet("background:#5D4A45;"); del_btn.clicked.connect(self.remove_project)
         buttons.addWidget(open_btn); buttons.addWidget(del_btn); buttons.addStretch()
         bl.addLayout(buttons)
         layout.addWidget(body,1)
@@ -225,7 +234,7 @@ class MainWindow(QMainWindow):
             "Применимость, обязательность и соответствие конкретным работам автоматически не подтверждаются."
         )
         warning.setWordWrap(True)
-        warning.setStyleSheet("background:#fff2d6;color:#684b16;padding:10px;border-radius:4px;")
+        warning.setStyleSheet("background:#F1E7CB;color:#554C3D;padding:10px;border-radius:4px;")
         layout.addWidget(warning)
         table = QTableWidget(0, 5)
         table.setHorizontalHeaderLabels(["Обозначение", "Редакция с", "Действует с", "Действует по", "Метаданные проверены"])
