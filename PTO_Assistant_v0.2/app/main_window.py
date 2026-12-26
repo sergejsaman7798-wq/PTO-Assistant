@@ -955,7 +955,12 @@ class MainWindow(QMainWindow):
 
             fields_group = QGroupBox("Специализированные реквизиты")
             fields_form = QFormLayout(fields_group)
+            common_labels = {label.casefold() for label in widgets}
             for label in template["fields"]:
+                # Общие реквизиты (например, даты начала/окончания) уже есть
+                # в верхней части формы. Не показываем второй такой же ввод.
+                if label.casefold() in common_labels:
+                    continue
                 field_widget = QLineEdit()
                 field_widget.setPlaceholderText("Заполни по проверенным исходным документам")
                 field_widget.setText(field_values.get(label, ""))
