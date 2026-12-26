@@ -111,5 +111,40 @@ class DraftDocumentGenerationTests(unittest.TestCase):
             )
 
 
+    def test_aosr_uses_specialized_fields_sections_and_reviewable_signatures(self):
+        output = self.root / "output" / "aosr.docx"
+        generate_draft_docx(
+            self.project_id,
+            "АОСР",
+            "Акт освидетельствования скрытых работ — черновик",
+            fields=[{"label": "Номер", "value": "АОСР-01"}],
+            sections=[{"heading": "Описание выполненных работ", "content": "Работы предъявлены к осмотру."}],
+            sources=[{
+                "document_id": self.source["id"],
+                "locator": "лист 4",
+                "evidence": "Рабочий чертёж",
+            }],
+            output_path=output,
+        )
+        parsed = Document(str(output))
+        paragraphs = "\\n".join(p.text for p in parsed.paragraphs)
+        table_text = "\\n".join(
+            cell.text for table in parsed.tables for row in table.rows for cell in row.cells
+        )
+        full_text = paragraphs + "\\n" + table_text
+        for expected in (
+            "Результаты осмотра, измерений и испытаний",
+            "Последующие работы",
+            "Приложения и подтверждающие документы",
+            "Участники и подписи",
+            "Представитель лица, осуществляющего строительство",
+            "не утверждением об обязательном составе",
+            "НЕ ЗАПОЛНЕНО",
+            "лист 4",
+        ):
+            self.assertIn(expected, full_text)
+
+
+
 if __name__ == "__main__":
     unittest.main()
