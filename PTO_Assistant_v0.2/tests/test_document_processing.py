@@ -163,6 +163,12 @@ class DocumentProcessingTests(unittest.TestCase):
         self.assertEqual(text, "Распознанная страница")
         self.assertEqual(recognize.call_count, 1)
 
+    def test_text_extraction_format_support_is_case_insensitive(self):
+        self.assertTrue(document_processing.supports_text_extraction("Смета.PDF"))
+        self.assertTrue(document_processing.supports_text_extraction("паспорт.docx"))
+        self.assertFalse(document_processing.supports_text_extraction("чертёж.dwg"))
+        self.assertFalse(document_processing.supports_text_extraction("архив"))
+
     def test_unsupported_format_is_rejected(self):
         path = self.docs_dir / "drawing.dwg"
         path.write_bytes(b"image")
