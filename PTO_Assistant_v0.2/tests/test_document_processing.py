@@ -170,5 +170,71 @@ class DocumentProcessingTests(unittest.TestCase):
             document_processing.extract_document(path)
 
 
+    def test_failed_reindex_preserves_previous_search_index(self):
+        path = self.docs_dir / "акт.txt"
+        path.write_text("Исходный текст исполнительной документации", encoding="utf-8")
+        document_id = self._add_document(path)
+        document_processing.index_document(document_id)
+
+        path.write_text("", encoding="utf-8")
+        with self.assertRaises(document_processing.DocumentProcessingError):
+            document_processing.index_document(document_id)
+
+        matches = document_processing.search_project_documents(
+            self.project_id, "исходный исполнительной"
+        )
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0]["document_id"], document_id)
+        self.assertEqual(matches[0]["text"], "Исходный текст исполнительной документации")
+
+    def test_search_is_case_insensitive_and_scoped_to_project(self):
+        own_path = self.docs_dir / "own.txt"
+        own_path.write_text("АОСР БЕТОННЫЕ РАБОТЫ", encoding="utf-8")
+        own_id = self._add_document(own_path)
+        document_processing.index_document(own_id)
+
+        other_project_id = db.add_project("Другой объект")
+        other_path = self.docs_dir / "other.txt"
+        other_path.write_text("АОСР БЕТОННЫЕ РАБОТЫ", encoding="utf-8")
+        other_id = db.add_document(
+            other_project_id, other_path.name, other_path, file_extension=".txt"
+        )
+        document_processing.index_document(other_id)
+
+        matches = document_processing.search_project_documents(
+            self.project_id, "аоср бетонные"
+        )
+        self.assertEqual([row["document_id"] for row in matches], [own_id])
+        self.assertEqual(
+            document_processing.search_project_documents(other_project_id, "АОСР"),
+            [dict(row) for row in document_processing.search_project_documents(
+                other_project_id, "аоср"
+            )]
+        )
+
+    def test_document_deletion_cascades_to_search_index(self):
+        path = self.docs_dir / "удаляемый.txt"
+        path.write_text("Документ для проверки очистки индекса", encoding="utf-8")
+        document_id = self._add_document(path)
+        document_processing.index_document(document_id)
+        self.assertTrue(
+            document_processing.search_project_documents(self.project_id, "очистки")
+        )
+
+        with db.connect() as con:
+            con.execute("DELETE FROM documents WHERE id=?", (document_id,))
+
+        self.assertEqual(
+            document_processing.search_project_documents(self.project_id, "очистки"),
+            []
+        )
+        with db.connect() as con:
+            count = con.execute(
+                "SELECT COUNT(*) FROM document_text WHERE document_id=?",
+                (document_id,)
+            ).fetchone()[0]
+        self.assertEqual(count, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
