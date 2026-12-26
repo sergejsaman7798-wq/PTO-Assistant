@@ -1308,6 +1308,21 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self,"Выбор объекта","Сначала открой объект."); return
         paths,_ = QFileDialog.getOpenFileNames(self,"Добавить документы","","Документы (*.pdf *.docx *.xlsx *.txt *.csv *.jpg *.jpeg *.png *.tif *.tiff *.bmp);;Все файлы (*.*)")
         if not paths: return
+        unsupported = [
+            Path(path).name for path in paths
+            if not document_processing.supports_text_extraction(path)
+        ]
+        if unsupported:
+            answer = QMessageBox.question(
+                self, "Форматы без извлечения текста",
+                "Следующие файлы можно сохранить в карточке объекта, но программа "
+                "не сможет автоматически извлечь из них текст или добавить его в поиск:\\n\\n"
+                + "\\n".join(unsupported)
+                + "\\n\\nСохранить их как обычные вложения?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No
+            )
+            if answer != QMessageBox.Yes:
+                return
         project = next(r for r in db.list_projects() if r["id"] == self.current_project_id)
         safe = "".join(c if c.isalnum() or c in " -_." else "_" for c in project["name"]).strip() or f"object_{self.current_project_id}"
         target_dir = db.FILES_DIR / f"{self.current_project_id}_{safe}"
