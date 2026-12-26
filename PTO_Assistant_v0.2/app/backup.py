@@ -206,11 +206,20 @@ def create_backup():
                 for file_path in _iter_safe_backup_files(db.FILES_DIR):
                     relative = file_path.relative_to(db.FILES_DIR).as_posix()
                     archive_name = f"files/{relative}"
+                    # Фиксируем состояние исходного файла до архивации и проверяем,
+                    # что он не изменился, пока записывался в ZIP.
+                    source_hash = _sha256(file_path)
+                    source_size = file_path.stat().st_size
                     archive.write(file_path, archive_name)
+                    if (_sha256(file_path) != source_hash
+                            or file_path.stat().st_size != source_size):
+                        raise ValueError(
+                            f"Контрольная сумма не совпадает: файл изменился во время резервного копирования: {relative}"
+                        )
                     entries.append({
                         "path": archive_name,
-                        "sha256": _sha256(file_path),
-                        "size": file_path.stat().st_size,
+                        "sha256": source_hash,
+                        "size": source_size,
                     })
 
             manifest = {
