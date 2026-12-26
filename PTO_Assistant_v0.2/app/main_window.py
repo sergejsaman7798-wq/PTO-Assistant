@@ -18,6 +18,7 @@ from . import quantity_register
 from . import ks2_parser
 from . import drawing_references
 from . import document_generation
+from . import id_document_templates
 
 SAMPLES = [
     ("Договор и дополнительные соглашения", "Загрузи договор, приложения, сметы и дополнительные соглашения. Проверь состав и редакции."),
@@ -906,6 +907,76 @@ class MainWindow(QMainWindow):
             form.addRow(label, widget)
         layout.addLayout(form)
 
+        # Специализированные поля и разделы зависят от типа исполнительного документа.
+        # Значения кэшируются при переключении типа, чтобы не терять введённые данные.
+        specialized_container = QWidget()
+        specialized_layout = QVBoxLayout(specialized_container)
+        specialized_layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(specialized_container)
+        specialized_cache = {}
+        specialized_widgets = {"fields": {}, "sections": {}}
+        active_template_key = [None]
+
+        def save_specialized_values():
+            key = active_template_key[0]
+            if not key:
+                return
+            specialized_cache[key] = {
+                "fields": {
+                    label: widget.text()
+                    for label, widget in specialized_widgets["fields"].items()
+                },
+                "sections": {
+                    heading: widget.toPlainText()
+                    for heading, widget in specialized_widgets["sections"].items()
+                },
+            }
+
+        def clear_specialized_layout():
+            while specialized_layout.count():
+                item = specialized_layout.takeAt(0)
+                widget = item.widget()
+                if widget is not None:
+                    widget.deleteLater()
+
+        def update_specialized_form(index):
+            save_specialized_values()
+            clear_specialized_layout()
+            template = id_document_templates.get_document_template(kind.itemText(index))
+            specialized_widgets["fields"] = {}
+            specialized_widgets["sections"] = {}
+            active_template_key[0] = template["key"] if template else None
+            if not template:
+                return
+
+            saved = specialized_cache.get(template["key"], {})
+            field_values = saved.get("fields", {})
+            section_values = saved.get("sections", {})
+
+            fields_group = QGroupBox("Специализированные реквизиты")
+            fields_form = QFormLayout(fields_group)
+            for label in template["fields"]:
+                field_widget = QLineEdit()
+                field_widget.setPlaceholderText("Заполни по проверенным исходным документам")
+                field_widget.setText(field_values.get(label, ""))
+                specialized_widgets["fields"][label] = field_widget
+                fields_form.addRow(label, field_widget)
+            specialized_layout.addWidget(fields_group)
+
+            sections_group = QGroupBox("Специализированные разделы")
+            sections_layout = QVBoxLayout(sections_group)
+            for heading in template["sections"]:
+                sections_layout.addWidget(QLabel(heading))
+                section_widget = QTextEdit()
+                section_widget.setPlaceholderText(
+                    "Внеси проверенные сведения; если данных нет, оставь пустым — поле будет отмечено в черновике."
+                )
+                section_widget.setMinimumHeight(72)
+                section_widget.setPlainText(section_values.get(heading, ""))
+                specialized_widgets["sections"][heading] = section_widget
+                sections_layout.addWidget(section_widget)
+            specialized_layout.addWidget(sections_group)
+
         def update_title(index):
             defaults = [
                 "Акт освидетельствования скрытых работ — черновик",
@@ -914,7 +985,10 @@ class MainWindow(QMainWindow):
                 "Исполнительная документация — черновик",
             ]
             title.setText(defaults[index])
+            update_specialized_form(index)
+
         kind.currentIndexChanged.connect(update_title)
+        update_specialized_form(kind.currentIndex())
 
         content_group = QGroupBox("Содержание")
         content_layout = QVBoxLayout(content_group)
@@ -992,15 +1066,24 @@ class MainWindow(QMainWindow):
         if dlg.exec() != QDialog.Accepted:
             return
 
+        save_specialized_values()
         fields = [
             {"label": label, "value": widget.text().strip()}
             for label, widget in widgets.items()
         ]
+        fields.extend(
+            {"label": label, "value": widget.text().strip()}
+            for label, widget in specialized_widgets["fields"].items()
+        )
         sections = [
             {"heading": "Описание выполненных работ", "content": work_description.toPlainText()},
             {"heading": "Материалы и документы качества", "content": materials.toPlainText()},
             {"heading": "Дополнительные сведения / замечания", "content": remarks.toPlainText()},
         ]
+        sections.extend(
+            {"heading": heading, "content": widget.toPlainText()}
+            for heading, widget in specialized_widgets["sections"].items()
+        )
         project = next(
             (row for row in db.list_projects() if row["id"] == self.current_project_id), None
         )
