@@ -6,7 +6,7 @@
 по предмету работ, проекту, договору и контексту объекта.
 """
 from copy import deepcopy
-from datetime import date
+from datetime import date, datetime
 
 
 NORMATIVE_DOCUMENTS = (
@@ -152,8 +152,16 @@ def validity_status(document, as_of):
     if not isinstance(document, dict):
         raise TypeError("Ожидается запись нормативного документа.")
     check_date = date.fromisoformat(as_of) if isinstance(as_of, str) else as_of
+    if isinstance(check_date, datetime):
+        check_date = check_date.date()
     if not isinstance(check_date, date):
-        raise TypeError("Дата проверки должна быть date или ISO-строкой.")
+        raise TypeError("Дата проверки должна быть date, datetime или ISO-строкой.")
+
+    verified_value = document.get("metadata_verified_on")
+    if verified_value:
+        verified_on = date.fromisoformat(verified_value)
+        if check_date > verified_on:
+            return "not_verified_for_date"
 
     start = date.fromisoformat(document["effective_from"])
     end_value = document.get("effective_until")
