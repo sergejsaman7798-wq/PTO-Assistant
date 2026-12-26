@@ -44,8 +44,44 @@ def _available_destination(target_dir, filename, version_number=None):
         counter += 1
 
 
+
+def _validated_project_directory(project_id, target_dir, base_document=None):
+    """Проверяет, что каталог хранения принадлежит существующему объекту."""
+    if isinstance(project_id, bool) or not isinstance(project_id, int) or project_id <= 0:
+        raise ValueError("Некорректный идентификатор строительного объекта.")
+
+    if not any(row["id"] == project_id for row in db.list_projects()):
+        raise ValueError("Строительный объект не найден. Файл не сохранён.")
+
+    files_root = Path(db.FILES_DIR).resolve()
+    candidate = Path(target_dir)
+    resolved = candidate.resolve()
+
+    try:
+        relative = resolved.relative_to(files_root)
+    except ValueError as exc:
+        raise ValueError("Каталог документа находится за пределами хранилища объектов.") from exc
+
+    if len(relative.parts) != 1 or not relative.name.startswith(f"{project_id}_"):
+        raise ValueError("Каталог хранения не соответствует выбранному строительному объекту.")
+
+    if base_document is not None:
+        stored_path = Path(base_document["stored_path"]).resolve()
+        try:
+            stored_relative = stored_path.relative_to(files_root)
+        except ValueError as exc:
+            raise ValueError("Исходный документ находится за пределами хранилища объектов.") from exc
+        if (len(stored_relative.parts) != 2
+                or not stored_relative.parts[0].startswith(f"{project_id}_")
+                or stored_path.parent != resolved):
+            raise ValueError("Редакцию можно сохранить только в папку исходного документа этого объекта.")
+
+    return resolved
+
+
 def store_document(project_id, source_path, target_dir, category="Не классифицирован"):
     """Копирует файл атомарно и удаляет копию, если запись в БД не удалась."""
+    target_dir = _validated_project_directory(project_id, target_dir)
     source = Path(source_path)
     if not source.is_file():
         raise FileNotFoundError(f"Файл не найден: {source}")
@@ -63,7 +99,6 @@ def store_document(project_id, source_path, target_dir, category="Не клас�
         root_document_id = latest["version_of_id"] or latest["id"]
         version_number = len(db.list_document_versions(root_document_id)) + 1
 
-    target_dir = Path(target_dir)
     target_dir.mkdir(parents=True, exist_ok=True)
     destination = _available_destination(target_dir, source.name, version_number if root_document_id else None)
     temporary = target_dir / f".{source.name}.{uuid.uuid4().hex}.part"
@@ -126,6 +161,8 @@ def store_revision(project_id, base_document_id, source_path, target_dir):
     if base is None:
         raise ValueError("Выбранный документ не найден в этом объекте.")
 
+    target_dir = _validated_project_directory(project_id, target_dir, base_document=base)
+
     expected_extension = str(base["file_extension"] or Path(base["original_name"]).suffix).lower()
     if source.suffix.lower() != expected_extension:
         raise ValueError(
@@ -141,7 +178,6 @@ def store_revision(project_id, base_document_id, source_path, target_dir):
     root_id = base["version_of_id"] or base["id"]
     versions = db.list_document_versions(root_id)
     version_number = len(versions) + 1
-    target_dir = Path(target_dir)
     target_dir.mkdir(parents=True, exist_ok=True)
 
     original = Path(base["original_name"])
