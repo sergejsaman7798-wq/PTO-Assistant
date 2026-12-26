@@ -450,5 +450,83 @@ class VersionAndBackupTests(unittest.TestCase):
         self.assertEqual(restored_current.read_bytes(), b"current data")
 
 
+    def test_restore_round_trips_project_document_versions_notes_and_analysis(self):
+        first_source = self.root / "паспорт.pdf"
+        first_source.write_bytes(b"passport version one")
+        first = document_storage.store_document(self.project_id, first_source, self.target)
+
+        second_source_dir = self.root / "revision"
+        second_source_dir.mkdir()
+        second_source = second_source_dir / "паспорт.pdf"
+        second_source.write_bytes(b"passport version two")
+        second = document_storage.store_document(self.project_id, second_source, self.target)
+
+        second_project_id = db.add_project("Второй объект", customer="Заказчик 2")
+        other_source = self.root / "акт.pdf"
+        other_source.write_bytes(b"act for second project")
+        other_target = db.FILES_DIR / f"{second_project_id}_Второй объект"
+        other = document_storage.store_document(second_project_id, other_source, other_target)
+
+        db.add_note(self.project_id, "Замечание технадзора — проверить паспорт.")
+        with db.connect() as con:
+            con.execute(
+                "INSERT INTO document_text(document_id, locator, text) VALUES(?,?,?)",
+                (first["id"], "page:1", "Заводской номер 12345"),
+            )
+            con.execute(
+                """INSERT INTO document_analysis(document_id, schema_version, result_json, analyzed_at)
+                   VALUES(?,?,?,?)""",
+                (first["id"], 1, '{"kind":"passport","confidence":0.98}', "2026-12-26T10:00:00"),
+            )
+
+        archive_path = backup.create_backup()
+
+        # Restore into a clean profile, as when moving the project to another PC.
+        new_app_dir = self.root / "new-profile" / "ПТО-АССИСТЕНТ"
+        db.APP_DIR = new_app_dir
+        db.FILES_DIR = new_app_dir / "Файлы объектов"
+        db.DB_PATH = new_app_dir / "pto_assistant.sqlite3"
+        backup.BACKUP_DIR = new_app_dir / "Резервные копии"
+        db.init_db()
+        db.add_project("Локальный объект, который должен быть заменён")
+
+        backup.restore_backup(archive_path)
+
+        project_names = {row["name"] for row in db.list_projects()}
+        self.assertEqual(project_names, {"Тестовый объект", "Второй объект"})
+
+        restored_versions = db.list_document_versions(second["id"])
+        self.assertEqual(len(restored_versions), 2)
+        restored_by_id = {row["id"]: row for row in restored_versions}
+        for document_id, expected_bytes in (
+            (first["id"], b"passport version one"),
+            (second["id"], b"passport version two"),
+        ):
+            restored_path = Path(restored_by_id[document_id]["stored_path"])
+            self.assertTrue(restored_path.is_file())
+            self.assertEqual(restored_path.read_bytes(), expected_bytes)
+            self.assertTrue(restored_path.resolve().is_relative_to(db.FILES_DIR.resolve()))
+        self.assertEqual(restored_by_id[second["id"]]["version_of_id"], first["id"])
+
+        other_row = db.list_documents(second_project_id)[0]
+        self.assertEqual(other_row["id"], other["id"])
+        self.assertEqual(Path(other_row["stored_path"]).read_bytes(), b"act for second project")
+        self.assertEqual(db.list_notes(self.project_id)[0]["body"], "Замечание технадзора — проверить паспорт.")
+
+        with db.connect() as con:
+            extracted_text = con.execute(
+                "SELECT locator, text FROM document_text WHERE document_id=?",
+                (first["id"],),
+            ).fetchone()
+            analysis = con.execute(
+                "SELECT schema_version, result_json FROM document_analysis WHERE document_id=?",
+                (first["id"],),
+            ).fetchone()
+        self.assertEqual((extracted_text["locator"], extracted_text["text"]),
+                         ("page:1", "Заводской номер 12345"))
+        self.assertEqual(analysis["schema_version"], 1)
+        self.assertIn('"confidence":0.98', analysis["result_json"])
+
+
 if __name__ == "__main__":
     unittest.main()
