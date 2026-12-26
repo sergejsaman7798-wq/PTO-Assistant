@@ -189,6 +189,7 @@ def create_backup():
             archive.writestr("manifest.json", json.dumps(manifest, ensure_ascii=False, indent=2))
 
         _validate_archived_document_files(temp_zip, temp_db)
+        verify_backup(temp_zip)
         temp_zip.replace(archive_path)
         return archive_path
     finally:
