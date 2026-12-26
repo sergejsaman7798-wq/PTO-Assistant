@@ -49,6 +49,25 @@ class VersionAndBackupTests(unittest.TestCase):
         versions = db.list_document_versions(two["id"])
         self.assertEqual(len(versions), 2)
 
+
+    def test_backup_rejects_symbolic_links_inside_document_storage(self):
+        outside = self.root / "private-outside-file.txt"
+        outside.write_text("must not be copied into the backup", encoding="utf-8")
+        self.target.mkdir(parents=True, exist_ok=True)
+        link = self.target / "linked-outside-file.txt"
+        try:
+            link.symlink_to(outside)
+        except (OSError, NotImplementedError):
+            self.skipTest("Текущая Windows-среда не разрешает создание символических ссылок.")
+
+        with self.assertRaisesRegex(ValueError, "символическая ссылка"):
+            backup.create_backup()
+        self.assertTrue(outside.is_file())
+        self.assertEqual(
+            outside.read_text(encoding="utf-8"),
+            "must not be copied into the backup",
+        )
+
     def test_backup_contains_database_files_and_valid_manifest(self):
         source = self.root / "паспорт.pdf"
         source.write_bytes(b"passport content")
