@@ -192,6 +192,11 @@ def generate_draft_docx(project_id, document_type, title, fields, sections,
             "или договору и не подтверждает соответствие документа. "
             "Применимость и соответствие требуют отдельной инженерной проверки."
         )
+        applicability_note = template.get("applicability_note", "").strip()
+        if applicability_note:
+            note_paragraph = document.add_paragraph()
+            note_paragraph.add_run("Особенности применимости шаблона: ").bold = True
+            note_paragraph.add_run(applicability_note)
         for item in status_rows:
             paragraph = document.add_paragraph(style="List Bullet")
             paragraph.add_run(
