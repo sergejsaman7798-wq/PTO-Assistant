@@ -213,7 +213,9 @@ class MainWindow(QMainWindow):
         nl = QVBoxLayout(note_group)
         self.note_edit = QTextEdit(); self.note_edit.setPlaceholderText("Например: запросить актуальную спецификацию у проектировщика…")
         save_note = QPushButton("Сохранить заметку"); save_note.clicked.connect(self.save_note)
-        nl.addWidget(self.note_edit); nl.addWidget(save_note)
+        notes_button = QPushButton("Открыть заметки объекта")
+        notes_button.clicked.connect(self.open_notes_manager)
+        nl.addWidget(self.note_edit); nl.addWidget(save_note); nl.addWidget(notes_button)
         bl.addWidget(note_group)
         layout.addWidget(body,1)
         return page
@@ -1476,6 +1478,116 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, f"Найдено фрагментов: {len(matches)}", text[:12000])
         except Exception as exc:
             QMessageBox.warning(self, "Ошибка поиска", str(exc))
+
+    def open_notes_manager(self):
+        if not self.current_project_id:
+            QMessageBox.information(self, "Заметки объекта", "Сначала открой строительный объект.")
+            return
+
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Заметки объекта")
+        dlg.resize(820, 560)
+        layout = QVBoxLayout(dlg)
+        layout.addWidget(QLabel("Сохранённые заметки. При редактировании и удалении предыдущий текст сохраняется в истории."))
+
+        notes_list = QListWidget()
+        preview = QTextEdit()
+        preview.setReadOnly(True)
+        preview.setPlaceholderText("Выбери заметку, чтобы посмотреть её текст.")
+        layout.addWidget(notes_list, 2)
+        layout.addWidget(QLabel("Содержимое заметки"))
+        layout.addWidget(preview, 3)
+
+        def refresh_notes(select_id=None):
+            notes_list.clear()
+            for note in db.list_notes(self.current_project_id):
+                stamp = note["updated_at"] or note["created_at"]
+                label = f'{note["created_at"]} — {stamp} — {note["body"][:65].replace(chr(10), " ")}'
+                item = QListWidgetItem(label)
+                item.setData(Qt.UserRole, note["id"])
+                notes_list.addItem(item)
+                if select_id == note["id"]:
+                    notes_list.setCurrentItem(item)
+            if notes_list.count() and notes_list.currentRow() < 0:
+                notes_list.setCurrentRow(0)
+            show_selected()
+
+        def selected_note():
+            item = notes_list.currentItem()
+            note_id = item.data(Qt.UserRole) if item else None
+            if note_id is None:
+                return None
+            return next((n for n in db.list_notes(self.current_project_id) if n["id"] == note_id), None)
+
+        def show_selected(*_):
+            note = selected_note()
+            preview.setPlainText(note["body"] if note else "")
+
+        notes_list.currentItemChanged.connect(show_selected)
+
+        buttons = QHBoxLayout()
+        edit_btn = QPushButton("Редактировать")
+        history_btn = QPushButton("История изменений")
+        delete_btn = QPushButton("Удалить заметку")
+        close_btn = QPushButton("Закрыть")
+        for button in (edit_btn, history_btn, delete_btn, close_btn):
+            buttons.addWidget(button)
+        layout.addLayout(buttons)
+
+        def edit_selected():
+            note = selected_note()
+            if not note:
+                QMessageBox.information(dlg, "Редактирование", "Выбери заметку.")
+                return
+            body, accepted = QInputDialog.getMultiLineText(
+                dlg, "Редактировать заметку", "Текст заметки:", note["body"]
+            )
+            if not accepted:
+                return
+            try:
+                db.update_note(note["id"], body)
+                refresh_notes(note["id"])
+            except Exception as exc:
+                QMessageBox.warning(dlg, "Не удалось сохранить", str(exc))
+
+        def show_history():
+            note = selected_note()
+            if not note:
+                QMessageBox.information(dlg, "История заметки", "Выбери заметку.")
+                return
+            history = db.list_note_history(note["id"])
+            if not history:
+                QMessageBox.information(dlg, "История заметки", "Изменений пока нет.")
+                return
+            lines = [
+                f'{entry["saved_at"]}\\n{entry["body"]}'
+                for entry in history
+            ]
+            QMessageBox.information(dlg, "История изменений заметки", "\\n\\n".join(lines)[:20000])
+
+        def delete_selected():
+            note = selected_note()
+            if not note:
+                QMessageBox.information(dlg, "Удаление", "Выбери заметку.")
+                return
+            answer = QMessageBox.question(
+                dlg, "Удалить заметку",
+                "Убрать заметку из активного списка? Её текст останется в истории объекта.",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No
+            )
+            if answer == QMessageBox.Yes:
+                try:
+                    db.delete_note(note["id"])
+                    refresh_notes()
+                except Exception as exc:
+                    QMessageBox.warning(dlg, "Не удалось удалить", str(exc))
+
+        edit_btn.clicked.connect(edit_selected)
+        history_btn.clicked.connect(show_history)
+        delete_btn.clicked.connect(delete_selected)
+        close_btn.clicked.connect(dlg.accept)
+        refresh_notes()
+        dlg.exec()
 
     def save_note(self):
         body = self.note_edit.toPlainText().strip()
