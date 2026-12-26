@@ -141,6 +141,39 @@ def _validate_archived_document_files(archive_path, database_path):
                 )
 
 
+def _iter_safe_backup_files(files_root):
+    """Перечисляет обычные файлы внутри хранилища, запрещая символические ссылки.
+
+    Символическая ссылка внутри папки объектов может указывать за её пределы.
+    Архивирование такой ссылки способно незаметно включить в резервную копию
+    посторонние пользовательские файлы.
+    """
+    root = Path(files_root)
+    if root.is_symlink():
+        raise ValueError("Папка документов не должна быть символической ссылкой.")
+    if not root.exists():
+        return []
+    resolved_root = root.resolve()
+    result = []
+    for path in root.rglob("*"):
+        if path.is_symlink():
+            raise ValueError(
+                f"Резервное копирование остановлено: обнаружена символическая ссылка {path}."
+            )
+        if path.is_dir():
+            continue
+        if not path.is_file():
+            raise ValueError(f"Необычный тип элемента в папке документов: {path}")
+        try:
+            path.resolve().relative_to(resolved_root)
+        except (OSError, ValueError) as exc:
+            raise ValueError(
+                f"Файл выходит за пределы папки документов: {path}"
+            ) from exc
+        result.append(path)
+    return sorted(result)
+
+
 def create_backup():
     """Создаёт ZIP-снимок БД и всех файлов объектов; исходные данные не перемещаются."""
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
@@ -169,7 +202,7 @@ def create_backup():
             entries.append({"path": DATABASE_MEMBER, "sha256": _sha256(temp_db), "size": temp_db.stat().st_size})
 
             if db.FILES_DIR.exists():
-                for file_path in sorted(p for p in db.FILES_DIR.rglob("*") if p.is_file()):
+                for file_path in _iter_safe_backup_files(db.FILES_DIR):
                     relative = file_path.relative_to(db.FILES_DIR).as_posix()
                     archive_name = f"files/{relative}"
                     archive.write(file_path, archive_name)
