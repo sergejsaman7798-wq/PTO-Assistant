@@ -8,6 +8,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from app import database as db
 from app import project_analysis
+from app import document_processing
+from app import document_storage
 
 
 class ProjectAnalysisTests(unittest.TestCase):
@@ -68,6 +70,50 @@ class ProjectAnalysisTests(unittest.TestCase):
         self.assertEqual(row["schema_version"], 1)
         self.assertEqual(json.loads(row["result_json"]), result)
 
+
+    def test_analysis_refreshes_stale_document_index_from_stored_file(self):
+        with db.connect() as con:
+            con.execute(
+                "INSERT INTO document_text(document_id, locator, text) VALUES(?,?,?)",
+                (self.document_id, "устаревший индекс", "Устаревший текст. Шифр проекта OLD-9999.")
+            )
+
+        result = project_analysis.analyze_document(self.document_id)
+        codes = {item["value"] for item in result["facts"]["project_codes"]}
+        self.assertIn("ABC-1234", codes)
+        self.assertNotIn("OLD-9999", codes)
+        with db.connect() as con:
+            rows = con.execute(
+                "SELECT locator, text FROM document_text WHERE document_id=?",
+                (self.document_id,)
+            ).fetchall()
+        self.assertTrue(any("ABC-1234" in row["text"] for row in rows))
+        self.assertFalse(any("OLD-9999" in row["text"] for row in rows))
+
+    def test_changed_source_file_does_not_overwrite_previous_analysis(self):
+        original_hash = document_storage.calculate_sha256(self.doc_path)
+        with db.connect() as con:
+            con.execute(
+                "UPDATE documents SET sha256=?, file_size=? WHERE id=?",
+                (original_hash, self.doc_path.stat().st_size, self.document_id)
+            )
+            previous = json.dumps({"schema_version": 1, "marker": "previous-valid-analysis"})
+            con.execute(
+                "INSERT INTO document_analysis(document_id, schema_version, result_json, analyzed_at) "
+                "VALUES(?,?,?,datetime('now'))",
+                (self.document_id, 1, previous)
+            )
+
+        self.doc_path.write_text("Изменённый файл после регистрации контрольной суммы.", encoding="utf-8")
+        with self.assertRaises(document_processing.DocumentProcessingError):
+            project_analysis.analyze_document(self.document_id)
+
+        with db.connect() as con:
+            row = con.execute(
+                "SELECT result_json FROM document_analysis WHERE document_id=?",
+                (self.document_id,)
+            ).fetchone()
+        self.assertEqual(row["result_json"], previous)
 
     def test_extracts_negative_and_decimal_elevations_and_units(self):
         result = project_analysis.analyze_segments(

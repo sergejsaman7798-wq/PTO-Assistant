@@ -95,13 +95,15 @@ def analyze_segments(segments, filename=""):
 def analyze_document(document_id):
     with db.connect() as con:
         doc = con.execute("SELECT id, original_name FROM documents WHERE id=?", (document_id,)).fetchone()
-        rows = con.execute("SELECT locator, text FROM document_text WHERE document_id=? ORDER BY id", (document_id,)).fetchall()
     if not doc:
         raise ValueError("Документ не найден.")
-    if not rows:
-        document_processing.index_document(document_id)
-        with db.connect() as con:
-            rows = con.execute("SELECT locator, text FROM document_text WHERE document_id=? ORDER BY id", (document_id,)).fetchall()
+
+    # Не доверяем сохранённому индексу: файл мог измениться после предыдущего
+    # извлечения. Повторная индексация проверяет SHA-256/размер и атомарно
+    # обновляет текст только после успешного извлечения.
+    document_processing.index_document(document_id)
+    with db.connect() as con:
+        rows = con.execute("SELECT locator, text FROM document_text WHERE document_id=? ORDER BY id", (document_id,)).fetchall()
     result = analyze_segments([dict(row) for row in rows], doc["original_name"])
     payload = json.dumps(result, ensure_ascii=False)
     with db.connect() as con:
