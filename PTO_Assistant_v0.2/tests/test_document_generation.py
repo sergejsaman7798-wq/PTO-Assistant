@@ -331,6 +331,7 @@ class DraftDocumentGenerationTests(unittest.TestCase):
         self.assertIn("Приказ Минстроя России № 344/пр", text)
         self.assertIn("не подтверждает применимость", text)
         self.assertIn("проверка выполнена на дату", text.lower())
+        self.assertIn("Редакция/изменение действует с: 2026-03-01", text)
         self.assertIn("Метаданные проверены по состоянию на: 2026-12-26", text)
         self.assertIn("ВРЕМЕННОЙ СТАТУС: ДЕЙСТВУЕТ", text)
 
@@ -347,6 +348,7 @@ class DraftDocumentGenerationTests(unittest.TestCase):
         self.assertEqual(rows[0]["status"], "unknown_normative")
         self.assertIn("НЕТ В РЕЕСТРЕ", rows[0]["status_label"])
         self.assertEqual(rows[0]["verified_on"], "не установлена")
+        self.assertEqual(rows[0]["edition_effective_from"], "не установлена")
 
     def test_not_yet_effective_and_expired_norms_have_distinct_status_labels(self):
         fake_record = {
