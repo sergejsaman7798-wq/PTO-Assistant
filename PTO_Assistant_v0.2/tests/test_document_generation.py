@@ -421,5 +421,42 @@ class DraftDocumentGenerationTests(unittest.TestCase):
 
 
 
+    def test_scheme_specific_applicability_cautions_are_written_into_docx(self):
+        cases = (
+            (
+                "Исполнительная геодезическая схема фактического положения — рабочая заготовка",
+                "geodetic_caution.docx",
+                "систему координат и высот",
+                "пункт 8",
+            ),
+            (
+                "Исполнительная схема результатов работ / профиль сети — рабочая заготовка",
+                "results_caution.docx",
+                "согласованных с проектировщиком отступлений",
+                "пункт 9",
+            ),
+        )
+        for document_type, filename, expected_note, expected_item in cases:
+            output = self.root / "output" / filename
+            generate_draft_docx(
+                self.project_id,
+                document_type,
+                "Исполнительная схема — черновик",
+                fields=[],
+                sections=[],
+                output_path=output,
+            )
+            parsed = Document(str(output))
+            full_text = "\\n".join(p.text for p in parsed.paragraphs)
+            for table in parsed.tables:
+                full_text += "\\n" + "\\n".join(
+                    cell.text for row in table.rows for cell in row.cells
+                )
+            self.assertIn("Особенности применимости шаблона", full_text)
+            self.assertIn(expected_note, full_text)
+            self.assertIn(expected_item, full_text)
+
+
+
 if __name__ == "__main__":
     unittest.main()
