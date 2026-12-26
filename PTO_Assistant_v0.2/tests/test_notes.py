@@ -70,6 +70,7 @@ class NoteManagementTests(unittest.TestCase):
             db.update_note(note["id"], "Новая версия")
 
     def test_existing_notes_table_is_migrated_without_data_loss(self):
+        db.DB_PATH.unlink()
         db.APP_DIR.mkdir(parents=True, exist_ok=True)
         with sqlite3.connect(db.DB_PATH) as con:
             con.execute("""
