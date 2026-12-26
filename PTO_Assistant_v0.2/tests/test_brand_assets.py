@@ -1,10 +1,9 @@
 import importlib.util
 import tempfile
 import unittest
-from io import BytesIO
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -15,6 +14,7 @@ SPEC.loader.exec_module(brand_assets)
 
 
 def png_bytes(color, size=(24, 24)):
+    from io import BytesIO
     image = Image.new("RGBA", size, color)
     stream = BytesIO()
     image.save(stream, format="PNG")
@@ -30,63 +30,51 @@ class BrandAssetBuildTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def test_existing_approved_pngs_are_preserved_byte_for_byte(self):
-        logo = self.assets / "logo.png"
+    def assert_same_pixels(self, first, second):
+        with Image.open(first) as left, Image.open(second) as right:
+            self.assertEqual(left.convert("RGBA").size, right.convert("RGBA").size)
+            self.assertIsNone(ImageChops.difference(
+                left.convert("RGBA"), right.convert("RGBA")
+            ).getbbox())
+
+    def test_icon_is_preserved_and_sidebar_logo_uses_same_artwork(self):
         icon = self.assets / "app_icon.png"
-        approved_logo = png_bytes("#F8F2E2", (80, 40))
         approved_icon = png_bytes("#078D6D", (48, 48))
-        logo.write_bytes(approved_logo)
         icon.write_bytes(approved_icon)
 
         result = brand_assets.build_assets(self.assets)
 
-        self.assertEqual(logo.read_bytes(), approved_logo)
         self.assertEqual(icon.read_bytes(), approved_icon)
-        self.assertTrue(result["ico"].is_file())
+        self.assert_same_pixels(result["logo"], icon)
         with Image.open(result["ico"]) as generated_ico:
             self.assertEqual(generated_ico.format, "ICO")
 
-    def test_missing_icon_is_generated_without_replacing_approved_logo(self):
+    def test_missing_icon_uses_fallback_and_derives_logo_from_it(self):
+        result = brand_assets.build_assets(self.assets)
+
+        self.assertTrue(result["icon"].is_file())
+        self.assertTrue(result["ico"].is_file())
+        self.assert_same_pixels(result["logo"], result["icon"])
+
+    def test_existing_logo_is_replaced_by_the_single_icon_source(self):
         logo = self.assets / "logo.png"
-        approved_logo = png_bytes("#29363D", (90, 50))
-        logo.write_bytes(approved_logo)
-
-        brand_assets.build_assets(self.assets)
-
-        self.assertEqual(logo.read_bytes(), approved_logo)
-        self.assertTrue((self.assets / "app_icon.png").is_file())
-        self.assertTrue((self.assets / "app_icon.ico").is_file())
-
-    def test_missing_logo_is_generated_without_replacing_approved_icon(self):
         icon = self.assets / "app_icon.png"
+        logo.write_bytes(png_bytes("#F8F2E2", (80, 40)))
         approved_icon = png_bytes("#078D6D", (52, 52))
         icon.write_bytes(approved_icon)
 
-        brand_assets.build_assets(self.assets)
+        result = brand_assets.build_assets(self.assets)
 
         self.assertEqual(icon.read_bytes(), approved_icon)
-        self.assertTrue((self.assets / "logo.png").is_file())
-        self.assertTrue((self.assets / "app_icon.ico").is_file())
-
-    def test_sidebar_logo_is_generated_from_the_same_icon_artwork(self):
-        icon = self.assets / "app_icon.png"
-        approved_icon = png_bytes("#078D6D", (52, 48))
-        icon.write_bytes(approved_icon)
-
-        brand_assets.build_assets(self.assets)
-
-        self.assertEqual((self.assets / "logo.png").read_bytes(), approved_icon)
-        with Image.open(self.assets / "app_icon.ico") as generated_ico:
-            self.assertEqual(generated_ico.format, "ICO")
+        self.assert_same_pixels(result["logo"], icon)
 
     def test_all_assets_are_generated_when_no_source_pngs_exist(self):
         result = brand_assets.build_assets(self.assets)
 
         for path in result.values():
             self.assertTrue(path.is_file())
-        with Image.open(result["logo"]) as logo:
-            self.assertEqual(logo.size, (900, 900))
-        with Image.open(result["icon"]) as icon:
+        with Image.open(result["logo"]) as logo, Image.open(result["icon"]) as icon:
+            self.assertEqual(logo.size, icon.size)
             self.assertEqual(icon.size, (512, 512))
 
 
