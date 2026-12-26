@@ -17,6 +17,11 @@ class DocumentProcessingError(Exception):
 SUPPORTED_FORMATS = {".pdf", ".docx", ".xlsx", ".txt", ".csv", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"}
 
 
+def supports_text_extraction(path):
+    """Возвращает True, если формат поддерживается извлечением текста/OCR."""
+    return Path(path).suffix.lower() in SUPPORTED_FORMATS
+
+
 def _segment(locator, text):
     value = " ".join(str(text or "").split()).strip()
     if value:
