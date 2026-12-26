@@ -59,9 +59,19 @@ def make_art(size, compact=False):
         d.text((size/2,round(805*scale)),"ПТО",font=f2,fill=EMERALD,anchor="mm")
     return im
 
-logo = make_art(900, compact=False)
-logo.save(ASSETS / "logo.png")
-icon = make_art(512, compact=True)
-icon.save(ASSETS / "app_icon.png")
-icon.save(ASSETS / "app_icon.ico", format="ICO", sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])
-print("Generated logo.png, app_icon.png and app_icon.ico with Pillow.")
+# Preserve the approved source artwork when it is present in the repository.
+# The generated drawings below are only a bootstrap fallback for older checkouts.
+logo_path = ASSETS / "logo.png"
+icon_path = ASSETS / "app_icon.png"
+ico_path = ASSETS / "app_icon.ico"
+
+if not logo_path.exists() or not icon_path.exists():
+    logo = make_art(900, compact=False)
+    logo.save(logo_path)
+    icon = make_art(512, compact=True)
+    icon.save(icon_path)
+
+with Image.open(icon_path) as source_icon:
+    source_icon.convert("RGBA").save(ico_path, format="ICO", sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)])
+
+print("Brand assets ready; existing approved PNG artwork is preserved.")
