@@ -95,7 +95,7 @@ class MainWindow(QMainWindow):
         #muted { color: #D7D1C2; }
         #sidebar QPushButton { text-align: left; color: #F8F2E2; background: transparent; border: 0; padding: 12px; }
         #sidebar QPushButton:hover { background: #3A4B4D; }
-        QPushButton { background: #078D6D; color: #FFFCF3; border: 0; border-radius: 5px; padding: 8px 11px; min-height: 38px; font-size: 9pt; }
+        QPushButton { background: #078D6D; color: #FFFCF3; border: 0; border-radius: 5px; padding: 8px 7px; min-height: 38px; font-size: 8.5pt; }
         QPushButton:hover { background: #06765C; }
         QPushButton:disabled { background: #B8B4A7; color: #F8F2E2; }
         QLineEdit, QTextEdit, QComboBox { background: #FFFCF3; color: #29363D; border: 1px solid #D8D0BC; border-radius: 4px; padding: 6px; }
@@ -104,6 +104,21 @@ class MainWindow(QMainWindow):
         QGroupBox { font-weight: 600; border: 1px solid #DED7C7; border-radius: 6px; margin-top: 10px; padding: 10px; }
         QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 4px; }
         """)
+
+    def _layout_action_buttons(self):
+        if not hasattr(self, "action_grid"):
+            return
+        columns = 2 if self.width() < 1100 else 3
+        while self.action_grid.count():
+            self.action_grid.takeAt(0)
+        for index, button in enumerate(self.action_buttons):
+            self.action_grid.addWidget(button, index // columns, index % columns)
+        for column in range(3):
+            self.action_grid.setColumnStretch(column, 1 if column < columns else 0)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._layout_action_buttons()
 
     def page_header(self, title, description):
         w = QWidget()
@@ -173,17 +188,18 @@ class MainWindow(QMainWindow):
             self.generate_document_draft,
             self.add_documents,
         ]
-        action_grid = QGridLayout()
+        self.action_grid = QGridLayout()
+        action_grid = self.action_grid
+        self.action_buttons = action_buttons
         action_grid.setHorizontalSpacing(8)
         action_grid.setVerticalSpacing(8)
-        for index, (button, callback) in enumerate(zip(action_buttons, callbacks)):
+        for button, callback in zip(action_buttons, callbacks):
             button.clicked.connect(callback)
             button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             button.setMinimumHeight(42)
+            button.setMinimumWidth(0)
             button.setToolTip(button.text())
-            action_grid.addWidget(button, index // 3, index % 3)
-        for column in range(3):
-            action_grid.setColumnStretch(column, 1)
+        self._layout_action_buttons()
         top.addLayout(action_grid)
         bl.addLayout(top)
         self.doc_table = QTableWidget(0,6)
