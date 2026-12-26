@@ -7,7 +7,7 @@ from PySide6.QtWidgets import (
     QListWidget, QListWidgetItem, QStackedWidget, QLineEdit, QTextEdit,
     QFormLayout, QMessageBox, QFileDialog, QTableWidget, QTableWidgetItem,
     QSplitter, QComboBox, QGroupBox, QInputDialog, QDialog, QDialogButtonBox,
-    QGridLayout, QSizePolicy
+    QGridLayout, QSizePolicy, QScrollArea
 )
 from . import database as db
 from . import document_storage
@@ -861,13 +861,22 @@ class MainWindow(QMainWindow):
         dlg = QDialog(self)
         dlg.setWindowTitle("Подготовка черновика исполнительной документации")
         dlg.resize(760, 760)
-        layout = QVBoxLayout(dlg)
+        dialog_layout = QVBoxLayout(dlg)
         notice = QLabel(
             "Создаётся только рабочий DOCX-черновик. Незаполненные поля будут отмечены. "
             "Документ не утверждается автоматически; состав и применимость сведений проверяет инженер."
         )
         notice.setWordWrap(True)
-        layout.addWidget(notice)
+        dialog_layout.addWidget(notice)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        content = QWidget()
+        layout = QVBoxLayout(content)
+        scroll.setWidget(content)
+        dialog_layout.addWidget(scroll, 1)
 
         form = QFormLayout()
         kind = QComboBox()
@@ -979,7 +988,7 @@ class MainWindow(QMainWindow):
         buttons.button(QDialogButtonBox.Cancel).setText("Отмена")
         buttons.accepted.connect(dlg.accept)
         buttons.rejected.connect(dlg.reject)
-        layout.addWidget(buttons)
+        dialog_layout.addWidget(buttons)
         if dlg.exec() != QDialog.Accepted:
             return
 
