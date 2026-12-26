@@ -76,6 +76,7 @@ EXECUTIVE_SCHEME_TEMPLATE = {
     "title": "Исполнительная схема",
     "normative_basis": [
         {
+            "registry_id": "ru-minstroy-344-pr-2023",
             "designation": "Приказ Минстроя России от 16.05.2023 № 344/пр",
             "reference": "Приложение № 1, пункты 8 и 9 состава ИД",
             "edition_effective_from": "2026-03-01",
