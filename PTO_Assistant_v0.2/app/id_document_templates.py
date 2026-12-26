@@ -12,6 +12,7 @@ AOSR_TEMPLATE = {
     "title": "Акт освидетельствования скрытых работ",
     "normative_basis": [
         {
+            "registry_id": "ru-minstroy-344-pr-2023",
             "designation": "Приказ Минстроя России от 16.05.2023 № 344/пр",
             "reference": "Приложение № 1, приложение № 3 к составу ИД",
             "edition_effective_from": "2026-03-01",
@@ -81,12 +82,14 @@ EXECUTIVE_SCHEME_TEMPLATE = {
             "source_url": "http://publication.pravo.gov.ru/document/0001202306010019",
         },
         {
+            "registry_id": "sp-126-13330-2017",
             "designation": "СП 126.13330.2017",
             "reference": "Геодезические работы в строительстве; учитывать действующие изменения",
             "edition_effective_from": "2025-01-27",
             "source_url": "https://protect.gost.ru/sp/details/0874be96-a83f-4e06-b3b3-f3e17ee28984",
         },
         {
+            "registry_id": "gost-r-51872-2024",
             "designation": "ГОСТ Р 51872-2024",
             "reference": "Документация исполнительная геодезическая. Правила выполнения",
             "edition_effective_from": "2024-11-01",
