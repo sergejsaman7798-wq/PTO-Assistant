@@ -1,4 +1,5 @@
 from pathlib import Path
+import tempfile
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
@@ -16,6 +17,7 @@ from . import project_analysis
 from . import quantity_register
 from . import ks2_parser
 from . import drawing_references
+from . import document_generation
 
 SAMPLES = [
     ("Договор и дополнительные соглашения", "Загрузи договор, приложения, сметы и дополнительные соглашения. Проверь состав и редакции."),
@@ -144,6 +146,7 @@ class MainWindow(QMainWindow):
             QPushButton("Создать резервную копию"),
             QPushButton("Восстановить из копии"),
             QPushButton("Реестр объёмов"),
+            QPushButton("Создать черновик ИД"),
             QPushButton("+ Добавить документы"),
         ]
         callbacks = [
@@ -155,6 +158,7 @@ class MainWindow(QMainWindow):
             self.create_backup,
             self.restore_backup,
             self.open_quantity_register,
+            self.generate_document_draft,
             self.add_documents,
         ]
         action_grid = QGridLayout()
@@ -842,6 +846,189 @@ class MainWindow(QMainWindow):
         layout.addWidget(close_buttons)
         refresh()
         dlg.exec()
+
+
+    def generate_document_draft(self):
+        """Подготовить проверяемый DOCX-черновик и сохранить его в карточку объекта."""
+        if not self.current_project_id:
+            QMessageBox.information(self, "Черновик ИД", "Сначала открой строительный объект.")
+            return
+        documents = db.list_documents(self.current_project_id)
+        if not documents:
+            QMessageBox.information(self, "Черновик ИД", "Сначала добавь исходные документы объекта.")
+            return
+
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Подготовка черновика исполнительной документации")
+        dlg.resize(760, 760)
+        layout = QVBoxLayout(dlg)
+        notice = QLabel(
+            "Создаётся только рабочий DOCX-черновик. Незаполненные поля будут отмечены. "
+            "Документ не утверждается автоматически; состав и применимость сведений проверяет инженер."
+        )
+        notice.setWordWrap(True)
+        layout.addWidget(notice)
+
+        form = QFormLayout()
+        kind = QComboBox()
+        kind.addItems([
+            "АОСР — рабочая заготовка",
+            "Исполнительная схема — рабочая заготовка",
+            "Журнал работ — рабочая заготовка",
+            "Произвольный документ ИД — черновик",
+        ])
+        title = QLineEdit("Акт освидетельствования скрытых работ — черновик")
+        widgets = {
+            "Номер документа": QLineEdit(),
+            "Дата составления": QLineEdit(),
+            "Вид / наименование работ": QLineEdit(),
+            "Место работ (оси, отметки, зона)": QLineEdit(),
+            "Проект, шифр и лист": QLineEdit(),
+            "Дата начала работ": QLineEdit(),
+            "Дата окончания работ": QLineEdit(),
+            "Подрядная организация": QLineEdit(),
+            "Представитель подрядчика": QLineEdit(),
+            "Представитель строительного контроля": QLineEdit(),
+            "Представитель проектировщика (если применимо)": QLineEdit(),
+        }
+        form.addRow("Тип документа", kind)
+        form.addRow("Название документа", title)
+        for label, widget in widgets.items():
+            form.addRow(label, widget)
+        layout.addLayout(form)
+
+        def update_title(index):
+            defaults = [
+                "Акт освидетельствования скрытых работ — черновик",
+                "Исполнительная схема — черновик",
+                "Журнал работ — черновик",
+                "Исполнительная документация — черновик",
+            ]
+            title.setText(defaults[index])
+        kind.currentIndexChanged.connect(update_title)
+
+        content_group = QGroupBox("Содержание")
+        content_layout = QVBoxLayout(content_group)
+        content_layout.addWidget(QLabel("Описание выполненных работ"))
+        work_description = QTextEdit()
+        work_description.setPlaceholderText("Внеси описание по проверенным первичным документам.")
+        content_layout.addWidget(work_description)
+        content_layout.addWidget(QLabel("Материалы и документы качества"))
+        materials = QTextEdit()
+        materials.setPlaceholderText("Укажи материалы, партии, паспорта и сертификаты либо оставь пустым.")
+        materials.setMaximumHeight(90)
+        content_layout.addWidget(materials)
+        content_layout.addWidget(QLabel("Дополнительные сведения / замечания"))
+        remarks = QTextEdit()
+        remarks.setPlaceholderText("Дополнительные сведения, ограничения или вопросы для проверки.")
+        remarks.setMaximumHeight(90)
+        content_layout.addWidget(remarks)
+        layout.addWidget(content_group, 1)
+
+        source_group = QGroupBox("Документы-основания")
+        source_layout = QVBoxLayout(source_group)
+        source_list = QListWidget()
+        source_layout.addWidget(source_list)
+        source_rows = []
+
+        def add_source():
+            labels = [f"{row['original_name']} (ID {row['id']})" for row in documents]
+            chosen, accepted = QInputDialog.getItem(
+                dlg, "Документ-основание", "Выбери документ объекта:", labels, 0, False
+            )
+            if not accepted:
+                return
+            source_row = documents[labels.index(chosen)]
+            locator, accepted = QInputDialog.getText(
+                dlg, "Место в документе", "Укажи страницу, лист, таблицу или пункт:"
+            )
+            if not accepted or not locator.strip():
+                return
+            evidence, accepted = QInputDialog.getText(
+                dlg, "Фрагмент основания", "Кратко укажи проверенный фрагмент / основание:"
+            )
+            if not accepted or not evidence.strip():
+                return
+            source_rows.append({
+                "document_id": source_row["id"],
+                "locator": locator.strip(),
+                "evidence": evidence.strip(),
+            })
+            source_list.addItem(
+                f"{source_row['original_name']} • {locator.strip()} • {evidence.strip()}"
+            )
+
+        def remove_source():
+            row_index = source_list.currentRow()
+            if row_index >= 0:
+                source_list.takeItem(row_index)
+                source_rows.pop(row_index)
+
+        source_buttons = QHBoxLayout()
+        add_source_btn = QPushButton("+ Добавить основание")
+        remove_source_btn = QPushButton("Удалить выбранное")
+        add_source_btn.clicked.connect(add_source)
+        remove_source_btn.clicked.connect(remove_source)
+        source_buttons.addWidget(add_source_btn)
+        source_buttons.addWidget(remove_source_btn)
+        source_layout.addLayout(source_buttons)
+        layout.addWidget(source_group, 1)
+
+        buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        buttons.button(QDialogButtonBox.Save).setText("Создать и сохранить черновик")
+        buttons.button(QDialogButtonBox.Cancel).setText("Отмена")
+        buttons.accepted.connect(dlg.accept)
+        buttons.rejected.connect(dlg.reject)
+        layout.addWidget(buttons)
+        if dlg.exec() != QDialog.Accepted:
+            return
+
+        fields = [
+            {"label": label, "value": widget.text().strip()}
+            for label, widget in widgets.items()
+        ]
+        sections = [
+            {"heading": "Описание выполненных работ", "content": work_description.toPlainText()},
+            {"heading": "Материалы и документы качества", "content": materials.toPlainText()},
+            {"heading": "Дополнительные сведения / замечания", "content": remarks.toPlainText()},
+        ]
+        project = next(
+            (row for row in db.list_projects() if row["id"] == self.current_project_id), None
+        )
+        if project is None:
+            QMessageBox.warning(self, "Черновик ИД", "Объект больше не найден. Черновик не создан.")
+            return
+        safe = "".join(
+            char if char.isalnum() or char in " -_." else "_"
+            for char in project["name"]
+        ).strip() or f"object_{self.current_project_id}"
+        target_dir = db.FILES_DIR / f"{self.current_project_id}_{safe}"
+        filename = "".join(
+            char if char.isalnum() or char in " -_." else "_"
+            for char in title.text()
+        ).strip() or "Черновик_ИД"
+        filename = filename[:100] + ".docx"
+
+        try:
+            with tempfile.TemporaryDirectory(prefix="pto-draft-") as temp_dir:
+                output = Path(temp_dir) / filename
+                document_generation.generate_draft_docx(
+                    self.current_project_id, kind.currentText(), title.text(),
+                    fields, sections, sources=source_rows, output_path=output,
+                )
+                saved = document_storage.store_document(
+                    self.current_project_id, output, target_dir
+                )
+            self.refresh_documents()
+            QMessageBox.information(
+                self, "Черновик сохранён",
+                "DOCX-черновик создан и добавлен в документы объекта.\n\n"
+                f"Файл: {saved['original_name']}\nПуть: {saved['stored_path']}\n\n"
+                "Перед применением проверь реквизиты, основания, состав участников "
+                "и применимые требования. Незаполненные поля оставлены явно."
+            )
+        except Exception as exc:
+            QMessageBox.warning(self, "Не удалось создать черновик", str(exc))
 
     def create_backup(self):
         try:
