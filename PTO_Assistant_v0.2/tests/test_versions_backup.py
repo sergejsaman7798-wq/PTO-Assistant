@@ -83,6 +83,27 @@ class VersionAndBackupTests(unittest.TestCase):
         self.assertTrue(Path(result["safety_backup"]).is_file())
         self.assertEqual(result["files_count"], 1)
 
+    def test_backup_rejects_archive_manifest_hash_race(self):
+        source = self.root / "document.pdf"
+        source.write_bytes(b"registered document")
+        document_storage.store_document(self.project_id, source, self.target)
+
+        original_hash = backup._sha256
+        mutated = False
+
+        def mutate_before_hash(path):
+            nonlocal mutated
+            path = Path(path)
+            if path == source and not mutated:
+                source.write_bytes(b"changed after archive write")
+                mutated = True
+            return original_hash(path)
+
+        with mock.patch.object(backup, "_sha256", side_effect=mutate_before_hash):
+            with self.assertRaisesRegex(ValueError, "Контрольная сумма не совпадает"):
+                backup.create_backup()
+        self.assertTrue(mutated)
+
     def test_backup_rejects_document_omitted_during_archive_creation(self):
         source = self.root / "document.pdf"
         source.write_bytes(b"registered document")
