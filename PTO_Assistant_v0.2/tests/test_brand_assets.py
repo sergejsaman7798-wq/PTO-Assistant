@@ -68,6 +68,17 @@ class BrandAssetBuildTests(unittest.TestCase):
         self.assertTrue((self.assets / "logo.png").is_file())
         self.assertTrue((self.assets / "app_icon.ico").is_file())
 
+    def test_sidebar_logo_is_generated_from_the_same_icon_artwork(self):
+        icon = self.assets / "app_icon.png"
+        approved_icon = png_bytes("#078D6D", (52, 48))
+        icon.write_bytes(approved_icon)
+
+        brand_assets.build_assets(self.assets)
+
+        self.assertEqual((self.assets / "logo.png").read_bytes(), approved_icon)
+        with Image.open(self.assets / "app_icon.ico") as generated_ico:
+            self.assertEqual(generated_ico.format, "ICO")
+
     def test_all_assets_are_generated_when_no_source_pngs_exist(self):
         result = brand_assets.build_assets(self.assets)
 

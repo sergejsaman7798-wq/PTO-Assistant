@@ -59,20 +59,22 @@ def make_art(size, compact=False):
     return im
 
 def build_assets(assets_dir=ASSETS):
-    """Create missing brand assets without overwriting approved source PNGs."""
+    """Create icon assets and derive the in-app logo from the exact same icon artwork."""
     assets_dir = Path(assets_dir)
     assets_dir.mkdir(parents=True, exist_ok=True)
     logo_path = assets_dir / "logo.png"
     icon_path = assets_dir / "app_icon.png"
     ico_path = assets_dir / "app_icon.ico"
 
-    if not logo_path.exists():
-        make_art(900, compact=False).save(logo_path)
     if not icon_path.exists():
-        make_art(512, compact=True).save(icon_path)
+        make_art(512, compact=False).save(icon_path)
 
+    # The sidebar logo, Windows executable icon and installer icon must share
+    # one source image so their artwork can never drift apart.
     with Image.open(icon_path) as source_icon:
-        source_icon.convert("RGBA").save(
+        rgba_icon = source_icon.convert("RGBA")
+        rgba_icon.save(logo_path, format="PNG")
+        rgba_icon.save(
             ico_path,
             format="ICO",
             sizes=[(16,16),(24,24),(32,32),(48,48),(64,64),(128,128),(256,256)],
@@ -82,4 +84,4 @@ def build_assets(assets_dir=ASSETS):
 
 if __name__ == "__main__":
     build_assets()
-    print("Brand assets ready; existing approved PNG artwork is preserved.")
+    print("Brand assets ready; sidebar, executable and installer icons use one source image.")

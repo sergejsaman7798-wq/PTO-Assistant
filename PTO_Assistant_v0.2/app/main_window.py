@@ -52,17 +52,17 @@ class MainWindow(QMainWindow):
         side.setFixedWidth(235)
         sl = QVBoxLayout(side)
         assets_dir = Path(__file__).resolve().parent / "assets"
-        logo_path = assets_dir / "logo.png"
         icon_path = assets_dir / "app_icon.png"
-        if logo_path.exists():
+        # Use the exact same artwork in the sidebar and as the application icon.
+        if icon_path.exists():
+            self.setWindowIcon(QIcon(str(icon_path)))
             logo = QLabel()
-            pixmap = QPixmap(str(logo_path))
+            pixmap = QPixmap(str(icon_path))
             logo.setPixmap(pixmap.scaled(205, 205, Qt.KeepAspectRatio, Qt.SmoothTransformation))
             logo.setAlignment(Qt.AlignCenter)
             logo.setContentsMargins(6, 8, 6, 4)
+            logo.setMinimumHeight(205)
             sl.addWidget(logo)
-        if icon_path.exists():
-            self.setWindowIcon(QIcon(str(icon_path)))
         sub = QLabel("Рабочее место инженера")
         sub.setObjectName("muted")
         sl.addWidget(sub)
