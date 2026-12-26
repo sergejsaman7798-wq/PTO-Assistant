@@ -345,12 +345,17 @@ def index_document(document_id):
 
 
 def search_project_documents(project_id, query, limit=100):
-    """Ищет слова по индексированным фрагментам с указанием исходного файла и места."""
+    """Ищет только по актуальному индексу документов выбранного объекта."""
     terms = [term.strip() for term in str(query or "").split() if term.strip()]
     if not terms:
         return []
     maximum = max(1, min(int(limit), 500))
     with db.connect() as con:
+        documents = con.execute(
+            "SELECT id, stored_path, original_name, sha256, file_size "
+            "FROM documents WHERE project_id=? ORDER BY id",
+            (project_id,),
+        ).fetchall()
         rows = con.execute(
             """SELECT d.id AS document_id, d.original_name, t.locator, t.text
                FROM document_text t
@@ -359,6 +364,29 @@ def search_project_documents(project_id, query, limit=100):
                ORDER BY d.original_name, t.id""",
             (project_id,),
         ).fetchall()
+
+    # Не выдаём старые фрагменты, если сохранённый файл изменился или исчез.
+    # Для старых записей без SHA-256 сохраняем обратную совместимость.
+    for document in documents:
+        stored_file = Path(document["stored_path"])
+        if not stored_file.is_file():
+            raise DocumentProcessingError(
+                f"Файл «{document['original_name']}» не найден. "
+                "Поиск остановлен, чтобы не показывать устаревшие сведения."
+            )
+        if document["sha256"]:
+            actual_hash = document_storage.calculate_sha256(stored_file)
+            if actual_hash.lower() != str(document["sha256"]).lower():
+                raise DocumentProcessingError(
+                    f"Файл «{document['original_name']}» изменился после индексации. "
+                    "Повтори извлечение текста перед поиском."
+                )
+        if (document["file_size"] is not None
+                and stored_file.stat().st_size != document["file_size"]):
+            raise DocumentProcessingError(
+                f"Размер файла «{document['original_name']}» изменился после индексации. "
+                "Повтори извлечение текста перед поиском."
+            )
     # Python casefold корректно обрабатывает кириллицу; SQLite LOWER этого не гарантирует.
     matches = []
     for row in rows:
