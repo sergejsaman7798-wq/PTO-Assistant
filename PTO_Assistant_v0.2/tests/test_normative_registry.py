@@ -1,5 +1,6 @@
 import sys
 import unittest
+from datetime import datetime
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -38,6 +39,7 @@ class NormativeRegistryTests(unittest.TestCase):
         document = get_document("ru-minstroy-344-pr-2023")
         self.assertEqual(validity_status(document, "2023-08-31"), "not_yet_effective")
         self.assertEqual(validity_status(document, "2023-09-01"), "active")
+        document["metadata_verified_on"] = "2030-01-01"
         self.assertEqual(validity_status(document, "2029-08-31"), "active")
         self.assertEqual(validity_status(document, "2029-09-01"), "expired")
 
@@ -48,6 +50,20 @@ class NormativeRegistryTests(unittest.TestCase):
         self.assertEqual(gost["effective_from"], "2024-11-01")
         self.assertEqual(validity_status(sp, "2026-12-26"), "active")
         self.assertEqual(validity_status(gost, "2026-12-26"), "active")
+
+    def test_future_date_after_metadata_verification_requires_refresh(self):
+        document = get_document("sp-126-13330-2017")
+        self.assertEqual(
+            validity_status(document, "2027-01-01"),
+            "not_verified_for_date",
+        )
+
+    def test_datetime_input_is_normalized_to_date(self):
+        document = get_document("gost-r-51872-2024")
+        self.assertEqual(
+            validity_status(document, datetime(2026, 12, 26, 18, 30)),
+            "active",
+        )
 
     def test_registry_returns_defensive_copies(self):
         document = get_document("gost-r-51872-2024")
