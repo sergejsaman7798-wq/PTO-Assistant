@@ -38,9 +38,11 @@ def _normative_status_rows(normative_basis, as_of):
             verified_on = "не установлена"
             designation = item.get("designation", "Нормативный документ без обозначения")
             source_url = item.get("source_url", "")
+            edition_effective_from = item.get("edition_effective_from", "не установлена")
         else:
             status = normative_registry.validity_status(record, as_of)
             verified_on = record.get("metadata_verified_on", "не установлена")
+            edition_effective_from = record.get("edition_effective_from", "не установлена")
             designation = record["designation"]
             source_url = record.get("official_text_url") or record.get("official_url") or item.get("source_url", "")
         rows.append({
@@ -49,6 +51,7 @@ def _normative_status_rows(normative_basis, as_of):
             "status": status,
             "status_label": _NORMATIVE_STATUS_LABELS[status],
             "verified_on": verified_on,
+            "edition_effective_from": edition_effective_from,
             "source_url": source_url,
         })
     return rows
@@ -194,6 +197,7 @@ def generate_draft_docx(project_id, document_type, title, fields, sections,
             paragraph.add_run(
                 f"{item['designation']} — {item['reference']}. "
                 f"{item['status_label']}. "
+                f"Редакция/изменение действует с: {item['edition_effective_from']}. "
                 f"Метаданные проверены по состоянию на: {item['verified_on']}. "
             ).bold = True
             if item["source_url"]:
