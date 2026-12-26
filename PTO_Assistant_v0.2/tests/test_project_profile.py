@@ -46,7 +46,10 @@ class ProjectProfileTests(unittest.TestCase):
             "чертёж.txt", "лист 2",
             "Исполнительная схема. Оси А-1 и Б-2. Отм. +12.500.",
         )
-        profile = project_profile.build_project_profile(self.project_id)
+        # This test covers profile aggregation from prepared index rows. Fresh extraction
+        # and stale-index protection are covered separately in project-analysis tests.
+        with patch("app.project_analysis.document_processing.index_document"):
+            profile = project_profile.build_project_profile(self.project_id)
         self.assertEqual(profile["documents_total"], 2)
         self.assertEqual(profile["documents_analyzed"], 2)
         self.assertEqual(profile["documents_failed"], [])
