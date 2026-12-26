@@ -1,4 +1,5 @@
 from pathlib import Path
+from datetime import date
 import tempfile
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
@@ -19,13 +20,14 @@ from . import ks2_parser
 from . import drawing_references
 from . import document_generation
 from . import id_document_templates
+from . import normative_registry
 
 SAMPLES = [
     ("Договор и дополнительные соглашения", "Загрузи договор, приложения, сметы и дополнительные соглашения. Проверь состав и редакции."),
     ("Проектная документация", "Загрузи PDF проекта: планы, схемы, разрезы, узлы и спецификации. В этой версии хранение доступно; автоматический анализ чертежей ещё не реализован."),
     ("КС-2 и ведомости объёмов", "Добавляй КС-2 за каждый месяц отдельным файлом. В разделе «Реестр объёмов» можно связать договорные позиции с месячными отчётами, учитывать подтверждённые объёмы накопительно и выявлять повторный ввод. Значения пока проверяет и вносит инженер вручную."),
     ("Паспорта и сертификаты", "Документы качества материалов и оборудования. В этой версии они сохраняются в карточке объекта без автоматического распознавания."),
-    ("АОСР, схемы и журналы", "Исполнительные документы. Пока доступно централизованное хранение; генератор и нормативная проверка — следующий этап.")
+    ("АОСР, схемы и журналы", "Для отдельных типов ИД уже доступны проверяемые черновики DOCX. Состав и применимость нормативных оснований необходимо подтвердить по проекту, договору и фактическим работам.")
 ]
 
 class MainWindow(QMainWindow):
@@ -198,9 +200,112 @@ class MainWindow(QMainWindow):
             gl = QVBoxLayout(group)
             gl.addWidget(QLabel(description))
             bl.addWidget(group)
+        registry_group = QGroupBox("Реестр нормативных документов")
+        registry_layout = QVBoxLayout(registry_group)
+        registry_layout.addWidget(QLabel(
+            "Просмотр подтверждённых реквизитов, редакций, дат действия и официальных источников. "
+            "Реестр показывает только временной статус и не определяет применимость нормы к конкретным работам."
+        ))
+        registry_button = QPushButton("Открыть реестр нормативных документов")
+        registry_button.clicked.connect(self.show_normative_registry)
+        registry_layout.addWidget(registry_button)
+        bl.addWidget(registry_group)
         bl.addStretch()
         layout.addWidget(body,1)
         return page
+
+    def show_normative_registry(self):
+        documents = normative_registry.list_documents()
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Реестр нормативных документов")
+        dlg.resize(980, 620)
+        layout = QVBoxLayout(dlg)
+        warning = QLabel(
+            "Важно: статус «действует» означает только проверку временных метаданных. "
+            "Применимость, обязательность и соответствие конкретным работам автоматически не подтверждаются."
+        )
+        warning.setWordWrap(True)
+        warning.setStyleSheet("background:#fff2d6;color:#684b16;padding:10px;border-radius:4px;")
+        layout.addWidget(warning)
+        table = QTableWidget(0, 5)
+        table.setHorizontalHeaderLabels(["Обозначение", "Редакция с", "Действует с", "Действует по", "Метаданные проверены"])
+        table.setSelectionBehavior(QTableWidget.SelectRows)
+        table.setEditTriggers(QTableWidget.NoEditTriggers)
+        table.setSelectionMode(QTableWidget.SingleSelection)
+        table.horizontalHeader().setStretchLastSection(True)
+        details = QTextEdit()
+        details.setReadOnly(True)
+        details.setMinimumHeight(190)
+        layout.addWidget(table, 3)
+        layout.addWidget(QLabel("Сведения о выбранном документе"))
+        layout.addWidget(details, 2)
+
+        def show_details(row, _column=0):
+            if row < 0 or row >= len(documents):
+                details.clear()
+                return
+            record = documents[row]
+            status = normative_registry.validity_status(record, date.today())
+            status_labels = {
+                "active": "ВРЕМЕННОЙ СТАТУС: ДЕЙСТВУЕТ ПО ПРОВЕРЕННЫМ МЕТАДАННЫМ",
+                "not_yet_effective": "ЕЩЁ НЕ ВСТУПИЛ В СИЛУ",
+                "expired": "СРОК ДЕЙСТВИЯ ИСТЁК",
+                "not_verified_for_date": "СТАТУС НЕ ПОДТВЕРЖДЁН НА ТЕКУЩУЮ ДАТУ — ОБНОВИТЕ РЕЕСТР",
+            }
+            amendments = record.get("amendments", [])
+            amendment_lines = [
+                f"• {item.get('designation', 'Изменение')} — действует с {item.get('effective_from', 'дата не указана')}: {item.get('scope', '')}"
+                for item in amendments
+            ]
+            lines = [
+                record.get("title", ""),
+                "",
+                status_labels.get(status, status),
+                f"Вид документа: {record.get('document_type', 'не указан')}",
+                f"Издатель: {record.get('issuer', 'не указан')}",
+                f"Принят: {record.get('adopted_on', 'не указана')}",
+                f"Дата регистрации: {record.get('registered_on', 'не указана')}",
+                f"Вступил в силу: {record.get('effective_from', 'не указана')}",
+                f"Действует по: {record.get('effective_until') or 'конечная дата в реестре не установлена'}",
+                f"Текущая редакция с: {record.get('edition_effective_from', 'не установлена')}",
+                f"Метаданные проверены: {record.get('metadata_verified_on', 'не указана')}",
+                "",
+                "Область документа (кратко):",
+                record.get("scope_summary", "Не указана"),
+                "",
+                "Правило применимости:",
+                "Требуется отдельная проверка по виду работ, проекту и договору. Реестр не делает автоматического вывода о применимости.",
+                "",
+                "Изменения:",
+                *(amendment_lines or ["В реестре отдельные изменения не указаны."]),
+                "",
+                "Официальный источник:",
+                record.get("official_text_url") or record.get("official_url") or "Не указан",
+            ]
+            details.setPlainText("\n".join(lines))
+
+        for row, record in enumerate(documents):
+            table.insertRow(row)
+            values = [
+                record.get("designation", ""),
+                record.get("edition_effective_from") or "—",
+                record.get("effective_from") or "—",
+                record.get("effective_until") or "не установлена",
+                record.get("metadata_verified_on") or "—",
+            ]
+            for column, value in enumerate(values):
+                table.setItem(row, column, QTableWidgetItem(str(value)))
+        table.resizeColumnsToContents()
+        table.itemSelectionChanged.connect(
+            lambda: show_details(table.currentRow(), 0)
+        )
+        if documents:
+            table.selectRow(0)
+        buttons = QDialogButtonBox(QDialogButtonBox.Close)
+        buttons.rejected.connect(dlg.reject)
+        buttons.accepted.connect(dlg.accept)
+        layout.addWidget(buttons)
+        dlg.exec()
 
     def refresh_projects(self):
         if not hasattr(self, "project_table"): return
