@@ -170,6 +170,7 @@ class MainWindow(QMainWindow):
             QPushButton("Анализ реквизитов"),
             QPushButton("Сводка по объекту"),
             QPushButton("История версий"),
+            QPushButton("Загрузить новую редакцию"),
             QPushButton("Создать резервную копию"),
             QPushButton("Восстановить из копии"),
             QPushButton("Реестр объёмов"),
@@ -182,6 +183,7 @@ class MainWindow(QMainWindow):
             self.analyze_selected_document,
             self.show_project_profile,
             self.show_document_history,
+            self.upload_document_revision,
             self.create_backup,
             self.restore_backup,
             self.open_quantity_register,
@@ -1326,6 +1328,53 @@ class MainWindow(QMainWindow):
             messages.append("Не удалось добавить:\n" + "\n".join(errors))
         if messages:
             QMessageBox.information(self, "Результат добавления", "\n\n".join(messages))
+
+    def upload_document_revision(self):
+        """Добавляет файл как следующую редакцию выбранного документа, не перезаписывая оригинал."""
+        row = self.doc_table.currentRow()
+        if row < 0:
+            QMessageBox.information(self, "Новая редакция", "Сначала выбери документ в таблице.")
+            return
+        cell = self.doc_table.item(row, 0)
+        document_id = cell.data(Qt.UserRole) if cell else None
+        if not document_id:
+            QMessageBox.warning(self, "Новая редакция", "Не удалось определить выбранный документ.")
+            return
+        source_path, _ = QFileDialog.getOpenFileName(
+            self, "Выбрать новую редакцию документа", "",
+            "Документы (*.pdf *.docx *.xlsx *.txt *.csv *.jpg *.jpeg *.png *.tif *.tiff *.bmp);;Все файлы (*.*)"
+        )
+        if not source_path:
+            return
+        base = next((item for item in db.list_documents(self.current_project_id)
+                     if item["id"] == document_id), None)
+        if base is None:
+            QMessageBox.warning(self, "Новая редакция", "Исходная запись документа не найдена.")
+            return
+        answer = QMessageBox.question(
+            self, "Добавить редакцию",
+            "Файл будет сохранён как новая редакция выбранного документа. "
+            "Предыдущие редакции останутся в истории. Для КС-2 и чертежей "
+            "связанные объёмы и исполнительные документы автоматически не переписываются.\n\n"
+            f"Документ: {base['original_name']}\nНовый файл: {Path(source_path).name}\n\nПродолжить?",
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No
+        )
+        if answer != QMessageBox.Yes:
+            return
+        try:
+            result = document_storage.store_revision(
+                self.current_project_id, document_id, source_path,
+                Path(base["stored_path"]).parent
+            )
+            self.refresh_documents()
+            QMessageBox.information(
+                self, "Редакция добавлена",
+                f"Добавлена редакция № {result['version_number']} документа «{base['original_name']}».\n"
+                "Она сохранена отдельно; предыдущие версии не изменены. "
+                "Проверь содержимое и вручную актуализируй связанные данные."
+            )
+        except Exception as exc:
+            QMessageBox.warning(self, "Не удалось добавить редакцию", str(exc))
 
     def index_selected_document(self):
         row = self.doc_table.currentRow()

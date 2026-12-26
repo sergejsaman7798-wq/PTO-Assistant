@@ -108,3 +108,84 @@ def store_document(project_id, source_path, target_dir, category="Не клас�
         if destination.exists():
             destination.unlink()
         raise
+
+def store_revision(project_id, base_document_id, source_path, target_dir):
+    """Сохраняет файл как следующую редакцию выбранного документа.
+
+    Имя исходного документа и цепочка редакций наследуются от выбранной записи.
+    Содержимое никогда не перезаписывает существующий файл.
+    """
+    source = Path(source_path)
+    if not source.is_file():
+        raise FileNotFoundError(f"Файл новой редакции не найден: {source}")
+
+    base = next(
+        (row for row in db.list_documents(project_id) if row["id"] == base_document_id),
+        None,
+    )
+    if base is None:
+        raise ValueError("Выбранный документ не найден в этом объекте.")
+
+    expected_extension = str(base["file_extension"] or Path(base["original_name"]).suffix).lower()
+    if source.suffix.lower() != expected_extension:
+        raise ValueError(
+            "Формат новой редакции отличается от исходного документа. "
+            f"Ожидается файл {expected_extension or 'того же формата'}."
+        )
+
+    file_hash = calculate_sha256(source)
+    duplicate = db.find_document_by_hash(project_id, file_hash)
+    if duplicate:
+        raise DuplicateDocumentError(duplicate)
+
+    root_id = base["version_of_id"] or base["id"]
+    versions = db.list_document_versions(root_id)
+    version_number = len(versions) + 1
+    target_dir = Path(target_dir)
+    target_dir.mkdir(parents=True, exist_ok=True)
+
+    original = Path(base["original_name"])
+    candidate = target_dir / f"{original.stem}_v{version_number}{expected_extension}"
+    suffix = 2
+    while candidate.exists():
+        candidate = target_dir / f"{original.stem}_v{version_number}_{suffix}{expected_extension}"
+        suffix += 1
+    temporary = target_dir / f".{uuid.uuid4().hex}.revision.part"
+
+    try:
+        shutil.copy2(source, temporary)
+        if calculate_sha256(temporary) != file_hash:
+            raise IOError("Контрольная сумма новой редакции не совпадает с исходным файлом.")
+        temporary.replace(candidate)
+        stat = source.stat()
+        source_modified = datetime.fromtimestamp(stat.st_mtime).astimezone().isoformat(timespec="seconds")
+        mime_type = mimetypes.guess_type(source.name)[0] or "application/octet-stream"
+        document_id = db.add_document(
+            project_id=project_id,
+            original_name=base["original_name"],
+            stored_path=candidate,
+            category=base["category"],
+            sha256=file_hash,
+            file_size=stat.st_size,
+            file_extension=expected_extension,
+            source_modified_at=source_modified,
+            mime_type=mime_type,
+            version_of_id=root_id,
+        )
+        return {
+            "id": document_id,
+            "original_name": base["original_name"],
+            "stored_path": str(candidate),
+            "sha256": file_hash,
+            "file_size": stat.st_size,
+            "file_extension": expected_extension,
+            "version_of_id": root_id,
+            "version_number": version_number,
+        }
+    except Exception:
+        if temporary.exists():
+            temporary.unlink()
+        if candidate.exists():
+            candidate.unlink()
+        raise
+
