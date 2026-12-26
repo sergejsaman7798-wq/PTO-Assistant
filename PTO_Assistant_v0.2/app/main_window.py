@@ -720,7 +720,7 @@ class MainWindow(QMainWindow):
                     segments, source_id, register["items"]
                 )
             except Exception as exc:
-                QMessageBox.warning(dlg, "Импорт КС-2", f"Не удалось разобрать документ:\\n{exc}")
+                QMessageBox.warning(dlg, "Импорт КС-2", f"Не удалось разобрать документ:\n{exc}")
                 return
 
             if not candidates:
@@ -816,9 +816,9 @@ class MainWindow(QMainWindow):
             refresh()
             summary = f"Добавлено строк в черновик: {added}."
             if errors:
-                summary += "\\n\\nНе добавлены:\\n" + "\\n".join(errors[:12])
+                summary += "\n\nНе добавлены:\n" + "\n".join(errors[:12])
                 if len(errors) > 12:
-                    summary += f"\\nИ ещё ошибок: {len(errors) - 12}."
+                    summary += f"\nИ ещё ошибок: {len(errors) - 12}."
             QMessageBox.information(dlg, "Результат импорта КС-2", summary)
 
         def manage_drawing_reference():
@@ -1560,10 +1560,10 @@ class MainWindow(QMainWindow):
                 QMessageBox.information(dlg, "История заметки", "Изменений пока нет.")
                 return
             lines = [
-                f'{entry["saved_at"]}\\n{entry["body"]}'
+                f'{entry["saved_at"]}\n{entry["body"]}'
                 for entry in history
             ]
-            QMessageBox.information(dlg, "История изменений заметки", "\\n\\n".join(lines)[:20000])
+            QMessageBox.information(dlg, "История изменений заметки", "\n\n".join(lines)[:20000])
 
         def delete_selected():
             note = selected_note()
