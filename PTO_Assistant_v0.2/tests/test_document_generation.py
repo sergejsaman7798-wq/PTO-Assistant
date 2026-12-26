@@ -2,6 +2,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from docx import Document
 
@@ -9,7 +10,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from app import database as db, document_storage, id_document_templates
-from app.document_generation import DraftDocumentError, generate_draft_docx
+from app.document_generation import DraftDocumentError, generate_draft_docx, _normative_status_rows
 
 
 class DraftDocumentGenerationTests(unittest.TestCase):
@@ -326,10 +327,43 @@ class DraftDocumentGenerationTests(unittest.TestCase):
             text += "\\n" + "\\n".join(
                 cell.text for row in table.rows for cell in row.cells
             )
-        self.assertIn("Нормативные источники, учтённые в структуре черновика", text)
-        self.assertIn("Приказ Минстроя России от 16.05.2023 № 344/пр", text)
+        self.assertIn("Нормативные источники и проверка временного статуса", text)
+        self.assertIn("Приказ Минстроя России № 344/пр", text)
         self.assertIn("не подтверждает применимость", text)
-        self.assertIn("проверить действующую редакцию", text)
+        self.assertIn("проверка выполнена на дату", text.lower())
+        self.assertIn("Метаданные проверены по состоянию на: 2026-12-26", text)
+        self.assertIn("ВРЕМЕННОЙ СТАТУС: ДЕЙСТВУЕТ", text)
+
+    def test_unknown_normative_reference_is_explicitly_flagged(self):
+        rows = _normative_status_rows(
+            [{
+                "registry_id": "missing-standard",
+                "designation": "Неизвестный СП",
+                "reference": "пункт 1",
+                "source_url": "https://example.invalid",
+            }],
+            "2026-12-26",
+        )
+        self.assertEqual(rows[0]["status"], "unknown_normative")
+        self.assertIn("НЕТ В РЕЕСТРЕ", rows[0]["status_label"])
+        self.assertEqual(rows[0]["verified_on"], "не установлена")
+
+    def test_not_yet_effective_and_expired_norms_have_distinct_status_labels(self):
+        fake_record = {
+            "designation": "Тестовый норматив",
+            "metadata_verified_on": "2030-01-01",
+            "official_url": "https://example.invalid",
+        }
+        basis = [{"registry_id": "test-record", "reference": "пункт 2"}]
+        with patch("app.document_generation.normative_registry.get_document", return_value=fake_record), \
+             patch("app.document_generation.normative_registry.validity_status", side_effect=["not_yet_effective", "expired"]):
+            before = _normative_status_rows(basis, "2026-12-26")[0]
+            after = _normative_status_rows(basis, "2026-12-27")[0]
+        self.assertEqual(before["status"], "not_yet_effective")
+        self.assertIn("ЕЩЁ НЕ ВСТУПИЛ", before["status_label"])
+        self.assertEqual(after["status"], "expired")
+        self.assertIn("СРОК ДЕЙСТВИЯ ИСТЁК", after["status_label"])
+
 
 if __name__ == "__main__":
     unittest.main()
