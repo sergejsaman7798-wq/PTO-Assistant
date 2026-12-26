@@ -7,6 +7,7 @@ import shutil
 import sys
 
 from . import database as db
+from . import document_storage
 from .ocr_table_extraction import rows_from_tesseract_data
 
 
@@ -309,13 +310,31 @@ def index_document(document_id):
     """Извлекает текст и атомарно заменяет локальный поисковый индекс документа."""
     with db.connect() as con:
         row = con.execute(
-            "SELECT id, stored_path, original_name FROM documents WHERE id=?",
+            "SELECT id, stored_path, original_name, sha256, file_size "
+            "FROM documents WHERE id=?",
             (document_id,),
         ).fetchone()
     if not row:
         raise DocumentProcessingError("Документ не найден в выбранном объекте.")
 
-    segments = extract_document(row["stored_path"])
+    stored_file = Path(row["stored_path"])
+    if not stored_file.is_file():
+        raise DocumentProcessingError(
+            "Сохранённый файл документа не найден. Индекс не изменён."
+        )
+    if row["sha256"]:
+        actual_hash = document_storage.calculate_sha256(stored_file)
+        if actual_hash.lower() != str(row["sha256"]).lower():
+            raise DocumentProcessingError(
+                "Контрольная сумма сохранённого файла не совпадает с базой данных. "
+                "Возможно, файл был изменён или повреждён. Индекс не изменён."
+            )
+    if row["file_size"] is not None and stored_file.stat().st_size != row["file_size"]:
+        raise DocumentProcessingError(
+            "Размер сохранённого файла не совпадает с базой данных. Индекс не изменён."
+        )
+
+    segments = extract_document(stored_file)
     with db.connect() as con:
         con.execute("DELETE FROM document_text WHERE document_id=?", (document_id,))
         con.executemany(

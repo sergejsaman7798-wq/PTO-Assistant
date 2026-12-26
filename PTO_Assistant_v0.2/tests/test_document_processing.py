@@ -176,6 +176,43 @@ class DocumentProcessingTests(unittest.TestCase):
             document_processing.extract_document(path)
 
 
+    def test_index_rejects_file_hash_mismatch_and_preserves_previous_index(self):
+        import hashlib
+        path = self.docs_dir / "проверка-хеша.txt"
+        original = "Подтверждённое содержимое документа"
+        path.write_text(original, encoding="utf-8")
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        document_id = db.add_document(
+            self.project_id, path.name, path,
+            sha256=digest, file_size=path.stat().st_size,
+            file_extension=".txt",
+        )
+        document_processing.index_document(document_id)
+
+        path.write_text("Подменённое содержимое документа", encoding="utf-8")
+        with self.assertRaisesRegex(
+            document_processing.DocumentProcessingError, "Контрольная сумма"
+        ):
+            document_processing.index_document(document_id)
+
+        matches = document_processing.search_project_documents(
+            self.project_id, "подтверждённое содержимое"
+        )
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0]["document_id"], document_id)
+        self.assertEqual(matches[0]["text"], original)
+
+    def test_index_rejects_missing_stored_file(self):
+        path = self.docs_dir / "missing.txt"
+        path.write_text("Документ для проверки", encoding="utf-8")
+        document_id = self._add_document(path)
+        path.unlink()
+
+        with self.assertRaisesRegex(
+            document_processing.DocumentProcessingError, "не найден"
+        ):
+            document_processing.index_document(document_id)
+
     def test_failed_reindex_preserves_previous_search_index(self):
         path = self.docs_dir / "акт.txt"
         path.write_text("Исходный текст исполнительной документации", encoding="utf-8")
