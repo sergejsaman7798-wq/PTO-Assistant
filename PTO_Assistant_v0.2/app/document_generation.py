@@ -14,6 +14,7 @@ from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.shared import Inches, Pt
 
 from . import database as db
+from . import id_document_templates
 
 
 class DraftDocumentError(ValueError):
@@ -74,6 +75,10 @@ def generate_draft_docx(project_id, document_type, title, fields, sections,
     if not isinstance(fields, (list, tuple)) or not isinstance(sections, (list, tuple)):
         raise DraftDocumentError("Поля и разделы документа должны быть списками.")
 
+    template = id_document_templates.get_document_template(kind)
+    template_field_labels = template["fields"] if template else []
+    template_section_headings = template["sections"] if template else []
+
     normalized_fields = []
     for index, field in enumerate(fields, 1):
         if not isinstance(field, dict):
@@ -82,6 +87,11 @@ def generate_draft_docx(project_id, document_type, title, fields, sections,
         value = str(field.get("value") or "").strip()
         normalized_fields.append((label, value or "НЕ ЗАПОЛНЕНО — ТРЕБУЕТСЯ ЗАПОЛНИТЬ"))
 
+    existing_field_labels = {label.casefold() for label, _ in normalized_fields}
+    for label in template_field_labels:
+        if label.casefold() not in existing_field_labels:
+            normalized_fields.append((label, "НЕ ЗАПОЛНЕНО — ТРЕБУЕТСЯ ЗАПОЛНИТЬ"))
+
     normalized_sections = []
     for index, section in enumerate(sections, 1):
         if not isinstance(section, dict):
@@ -89,6 +99,11 @@ def generate_draft_docx(project_id, document_type, title, fields, sections,
         section_heading = _required(section.get("heading"), f"название раздела №{index}")
         content = str(section.get("content") or "").strip()
         normalized_sections.append((section_heading, content or "НЕ ЗАПОЛНЕНО — ТРЕБУЕТСЯ ЗАПОЛНИТЬ"))
+
+    existing_section_headings = {heading.casefold() for heading, _ in normalized_sections}
+    for section_heading in template_section_headings:
+        if section_heading.casefold() not in existing_section_headings:
+            normalized_sections.append((section_heading, "НЕ ЗАПОЛНЕНО — ТРЕБУЕТСЯ ЗАПОЛНИТЬ"))
 
     validated_sources = _validate_sources(project_id, sources)
 
@@ -140,6 +155,20 @@ def generate_draft_docx(project_id, document_type, title, fields, sections,
         document.add_heading(section_heading, level=1)
         for paragraph in content.splitlines():
             document.add_paragraph(paragraph)
+
+    if template and template["signature_roles"]:
+        document.add_heading("Участники и подписи", level=1)
+        document.add_paragraph(
+            "Состав участников и необходимость подписей проверить по документам "
+            "конкретного объекта и применимым требованиям. Перечень ниже является "
+            "редактируемой заготовкой, а не утверждением об обязательном составе."
+        )
+        signature_table = document.add_table(rows=0, cols=2)
+        signature_table.style = "Table Grid"
+        for role in template["signature_roles"]:
+            cells = signature_table.add_row().cells
+            cells[0].text = role
+            cells[1].text = "Ф.И.О., должность, организация, подпись, дата — заполнить и проверить"
 
     document.add_heading("Источники и основания", level=1)
     if validated_sources:
