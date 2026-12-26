@@ -195,12 +195,12 @@ class DocumentProcessingTests(unittest.TestCase):
         ):
             document_processing.index_document(document_id)
 
-        matches = document_processing.search_project_documents(
-            self.project_id, "подтверждённое содержимое"
-        )
-        self.assertEqual(len(matches), 1)
-        self.assertEqual(matches[0]["document_id"], document_id)
-        self.assertEqual(matches[0]["text"], original)
+        with self.assertRaisesRegex(
+            document_processing.DocumentProcessingError, "изменился после индексации"
+        ):
+            document_processing.search_project_documents(
+                self.project_id, "подтверждённое содержимое"
+            )
 
     def test_index_rejects_missing_stored_file(self):
         path = self.docs_dir / "missing.txt"
@@ -258,7 +258,13 @@ class DocumentProcessingTests(unittest.TestCase):
     def test_search_rejects_stale_index_when_stored_file_changes(self):
         path = self.docs_dir / "изменённый.txt"
         path.write_text("Первоначальный текст документа", encoding="utf-8")
-        document_id = self._add_document(path)
+        import hashlib
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        document_id = db.add_document(
+            self.project_id, path.name, path,
+            sha256=digest, file_size=path.stat().st_size,
+            file_extension=".txt",
+        )
         document_processing.index_document(document_id)
 
         path.write_text("Новое содержимое документа", encoding="utf-8")
