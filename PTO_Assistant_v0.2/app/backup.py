@@ -239,7 +239,8 @@ def _safe_member_path(name):
     if not isinstance(name, str) or not name or chr(92) in name:
         raise ValueError("В архиве обнаружено недопустимое имя файла.")
     path = PurePosixPath(name)
-    if path.is_absolute() or any(part in ("", ".", "..") for part in path.parts):
+    if (path.is_absolute() or any(part in ("", ".", "..") for part in path.parts)
+            or path.as_posix() != name):
         raise ValueError(f"Недопустимый путь внутри архива: {name}")
 
     # Запрещаем ADS, управляющие символы, неоднозначные имена и device names Windows.
@@ -272,9 +273,8 @@ def verify_backup(archive_path):
         if len(names) != len(set(names)) or "manifest.json" not in names:
             raise ValueError("Архив содержит повторяющиеся элементы или не содержит манифест.")
         for info in archive.infolist():
-            if info.filename == "manifest.json":
-                continue
-            _safe_member_path(info.filename)
+            if info.filename != "manifest.json":
+                _safe_member_path(info.filename)
             mode = (info.external_attr >> 16) & 0xFFFF
             file_type = stat.S_IFMT(mode)
             if info.is_dir() or (file_type and file_type != stat.S_IFREG):
