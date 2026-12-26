@@ -8,7 +8,7 @@ from docx import Document
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from app import database as db, document_storage
+from app import database as db, document_storage, id_document_templates
 from app.document_generation import DraftDocumentError, generate_draft_docx
 
 
@@ -279,6 +279,56 @@ class DraftDocumentGenerationTests(unittest.TestCase):
             table_values["Фактические геометрические параметры и измеренные значения"],
         )
 
+
+
+    def test_aosr_template_tracks_order_344_sample_and_exposes_normative_basis(self):
+        template = id_document_templates.get_document_template("АОСР — рабочая заготовка")
+        self.assertEqual(template["key"], "aosr")
+        required_fields = (
+            "Застройщик / технический заказчик / лицо, ответственное за эксплуатацию / региональный оператор",
+            "Представитель застройщика / технического заказчика по строительному контролю (должность, Ф.И.О., НРС при необходимости, полномочия)",
+            "Представитель лица, выполнившего освидетельствуемые работы (если работы выполнялись иным лицом)",
+            "Документы, подтверждающие соответствие работ (исполнительные схемы, чертежи, экспертизы, обследования, лабораторные и иные испытания)",
+            "Технические регламенты, иные нормативные правовые акты и структурные единицы, а также разделы проектной / рабочей документации",
+            "Количество экземпляров (для бумажного документа)",
+        )
+        for label in required_fields:
+            self.assertIn(label, template["fields"])
+        for heading in (
+            "Результаты осмотра, измерений и испытаний",
+            "Последующие работы",
+            "Приложения и подтверждающие документы",
+        ):
+            self.assertIn(heading, template["sections"])
+        self.assertEqual(
+            template["normative_basis"][0]["designation"],
+            "Приказ Минстроя России от 16.05.2023 № 344/пр",
+        )
+        self.assertEqual(
+            template["normative_basis"][0]["edition_effective_from"],
+            "2026-03-01",
+        )
+
+    def test_aosr_draft_displays_reference_sources_without_claiming_applicability(self):
+        output = self.root / "output" / "aosr_normative_basis.docx"
+        generate_draft_docx(
+            self.project_id,
+            "АОСР — рабочая заготовка",
+            "АОСР — черновик",
+            fields=[{"label": "Номер акта", "value": "АОСР-TEST-01"}],
+            sections=[],
+            output_path=output,
+        )
+        parsed = Document(str(output))
+        text = "\\n".join(p.text for p in parsed.paragraphs)
+        for table in parsed.tables:
+            text += "\\n" + "\\n".join(
+                cell.text for row in table.rows for cell in row.cells
+            )
+        self.assertIn("Нормативные источники, учтённые в структуре черновика", text)
+        self.assertIn("Приказ Минстроя России от 16.05.2023 № 344/пр", text)
+        self.assertIn("не подтверждает применимость", text)
+        self.assertIn("проверить действующую редакцию", text)
 
 if __name__ == "__main__":
     unittest.main()
