@@ -347,6 +347,63 @@ class VersionAndBackupTests(unittest.TestCase):
 
         self.assertEqual(manifest["files_count"], 1)
 
+
+    def test_verification_rejects_windows_alternate_stream_and_device_names(self):
+        import hashlib
+
+        for unsafe_name in (
+            "files/document.pdf:payload",
+            "files/CON.txt",
+            "files/folder./document.pdf",
+            "files/trailing-space /document.pdf",
+        ):
+            malicious = backup.BACKUP_DIR / "windows-unsafe-name.zip"
+            backup.BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+            database_bytes = b"database"
+            file_bytes = b"payload"
+            manifest = {
+                "format": 1,
+                "database": backup.DATABASE_MEMBER,
+                "files_count": 1,
+                "entries": [
+                    {"path": backup.DATABASE_MEMBER, "sha256": hashlib.sha256(database_bytes).hexdigest(), "size": len(database_bytes)},
+                    {"path": unsafe_name, "sha256": hashlib.sha256(file_bytes).hexdigest(), "size": len(file_bytes)},
+                ],
+            }
+            with zipfile.ZipFile(malicious, "w", compression=zipfile.ZIP_DEFLATED) as output:
+                output.writestr(backup.DATABASE_MEMBER, database_bytes)
+                output.writestr(unsafe_name, file_bytes)
+                output.writestr("manifest.json", json.dumps(manifest))
+            with self.assertRaises(ValueError):
+                backup.verify_backup(malicious)
+
+    def test_verification_rejects_symbolic_link_zip_member(self):
+        import hashlib
+        import stat
+
+        malicious = backup.BACKUP_DIR / "symlink-member.zip"
+        backup.BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+        database_bytes = b"database"
+        link_target = b"../../outside.txt"
+        info = zipfile.ZipInfo("files/link.txt")
+        info.create_system = 3
+        info.external_attr = (stat.S_IFLNK | 0o777) << 16
+        manifest = {
+            "format": 1,
+            "database": backup.DATABASE_MEMBER,
+            "files_count": 1,
+            "entries": [
+                {"path": backup.DATABASE_MEMBER, "sha256": hashlib.sha256(database_bytes).hexdigest(), "size": len(database_bytes)},
+                {"path": "files/link.txt", "sha256": hashlib.sha256(link_target).hexdigest(), "size": len(link_target)},
+            ],
+        }
+        with zipfile.ZipFile(malicious, "w", compression=zipfile.ZIP_DEFLATED) as output:
+            output.writestr(backup.DATABASE_MEMBER, database_bytes)
+            output.writestr(info, link_target)
+            output.writestr("manifest.json", json.dumps(manifest))
+        with self.assertRaisesRegex(ValueError, "не обычный файл"):
+            backup.verify_backup(malicious)
+
     def test_backup_verification_detects_corruption(self):
         source = self.root / "scan.jpg"
         source.write_bytes(b"image bytes")
