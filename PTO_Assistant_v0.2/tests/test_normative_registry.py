@@ -73,6 +73,18 @@ class NormativeRegistryTests(unittest.TestCase):
         documents[0]["amendments"].clear()
         self.assertTrue(get_document("ru-minstroy-344-pr-2023")["amendments"])
 
+    def test_sp_70_amendment_8_is_current_and_has_exact_effective_date(self):
+        document = get_document("sp-70-13330-2012")
+        self.assertIsNotNone(document)
+        self.assertEqual(document["effective_from"], "2013-07-01")
+        self.assertEqual(document["edition_effective_from"], "2026-07-04")
+        self.assertEqual(document["amendments"][0]["designation"], "Изменение № 8 к СП 70.13330.2012")
+        self.assertEqual(document["amendments"][0]["registration_number"], "353/пр")
+        self.assertEqual(document["amendments"][0]["effective_from"], "2026-07-04")
+        self.assertEqual(validity_status(document, "2026-07-03"), "active")
+        self.assertEqual(validity_status(document, "2026-07-04"), "active")
+        self.assertIn("монолитным бетонным", document["scope_summary"])
+
     def test_unknown_document_returns_none(self):
         self.assertIsNone(get_document("unknown"))
 
