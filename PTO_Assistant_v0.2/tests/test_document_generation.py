@@ -144,7 +144,49 @@ class DraftDocumentGenerationTests(unittest.TestCase):
         ):
             self.assertIn(expected, full_text)
 
-
+    
+    def test_executive_scheme_has_measurement_and_design_comparison_structure(self):
+        output = self.root / "output" / "executive_scheme.docx"
+        generate_draft_docx(
+            self.project_id,
+            "Исполнительная схема — рабочая заготовка",
+            "Исполнительная схема — черновик",
+            fields=[
+                {"label": "Номер документа", "value": "ИС-01"},
+                {"label": "Оси", "value": "А-Б/1-3"},
+            ],
+            sections=[
+                {"heading": "Описание выполненных работ", "content": "Участок предъявлен для проверки."}
+            ],
+            sources=[{
+                "document_id": self.source["id"],
+                "locator": "лист КЖ-3, фрагмент 2",
+                "evidence": "Проектное положение элемента",
+            }],
+            output_path=output,
+        )
+        parsed = Document(str(output))
+        paragraphs = "\\n".join(p.text for p in parsed.paragraphs)
+        table_text = "\\n".join(
+            cell.text for table in parsed.tables for row in table.rows for cell in row.cells
+        )
+        full_text = paragraphs + "\\n" + table_text
+        for expected in (
+            "Фактические геометрические параметры и измеренные значения",
+            "Единицы измерения и точность измерений",
+            "Метод и дата выполнения измерений",
+            "Использованные приборы и сведения об их поверке",
+            "Сопоставление с проектными решениями и зафиксированные отклонения",
+            "Документ согласования отклонений",
+            "Исполнитель исполнительной съёмки",
+            "не утверждением об обязательном составе",
+            "НЕ ЗАПОЛНЕНО",
+            "лист КЖ-3, фрагмент 2",
+        ):
+            self.assertIn(expected, full_text)
+        self.assertNotIn("Соответствует проекту", full_text)
+    
+    
 
 if __name__ == "__main__":
     unittest.main()
