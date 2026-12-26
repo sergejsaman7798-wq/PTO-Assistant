@@ -116,7 +116,7 @@ class VersionAndBackupTests(unittest.TestCase):
             result = original_write(
                 archive, filename, arcname, compress_type, compresslevel
             )
-            if Path(filename) == stored_file and not mutated:
+            if Path(filename).resolve() == stored_file.resolve() and not mutated:
                 stored_file.write_bytes(b"changed after archive write")
                 mutated = True
             return result
