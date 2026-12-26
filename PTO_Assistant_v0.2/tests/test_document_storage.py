@@ -208,5 +208,31 @@ class DocumentStorageTests(unittest.TestCase):
         self.assertEqual(len(db.list_documents(self.project_id)), 1)
 
 
+    def test_deleting_project_removes_database_rows_but_preserves_original_files(self):
+        source = self.root / "keep-this-document.pdf"
+        source.write_bytes(b"important project document")
+        stored = document_storage.store_document(self.project_id, source, self.target)
+        stored_path = Path(stored["stored_path"])
+
+        with db.connect() as con:
+            con.execute(
+                "INSERT INTO document_text(document_id, locator, text) VALUES(?,?,?)",
+                (stored["id"], "страница 1", "текст документа"),
+            )
+            con.execute(
+                "INSERT INTO document_analysis(document_id, schema_version, result_json, analyzed_at) VALUES(?,?,?,?)",
+                (stored["id"], 1, "{}", "2026-12-26T00:00:00"),
+            )
+
+        db.delete_project(self.project_id)
+
+        self.assertEqual(db.list_documents(self.project_id), [])
+        with db.connect() as con:
+            self.assertEqual(con.execute("SELECT COUNT(*) FROM document_text").fetchone()[0], 0)
+            self.assertEqual(con.execute("SELECT COUNT(*) FROM document_analysis").fetchone()[0], 0)
+        self.assertTrue(stored_path.is_file())
+        self.assertEqual(stored_path.read_bytes(), b"important project document")
+
+
 if __name__ == "__main__":
     unittest.main()
