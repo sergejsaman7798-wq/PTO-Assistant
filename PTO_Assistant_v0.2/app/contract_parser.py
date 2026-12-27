@@ -64,8 +64,11 @@ def parse_contract_segments(segments, source_document_id):
                 description = cells[desc_index].strip() if desc_index < len(cells) else ""
                 unit = cells[unit_index].strip() if unit_index < len(cells) else ""
                 quantity_raw = cells[qty_index].strip() if qty_index < len(cells) else ""
-            elif len(cells) >= 4 and _CODE_RE.fullmatch(cells[0]):
-                code, description, unit, quantity_raw = cells[0], cells[1], cells[-2], cells[-1]
+            elif len(cells) >= 4:
+                # Первая колонка без формата шифра — порядковый номер строки,
+                # а не код позиции; сохраняем строку, оставляя код пустым.
+                code = cells[0] if _CODE_RE.fullmatch(cells[0]) else ""
+                description, unit, quantity_raw = cells[1], cells[-2], cells[-1]
             elif len(cells) == 3:
                 code = ""
                 description, unit, quantity_raw = cells
