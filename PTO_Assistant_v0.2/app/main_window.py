@@ -17,6 +17,7 @@ from . import document_processing
 from . import project_analysis
 from . import quantity_register
 from . import ks2_parser
+from . import contract_parser
 from . import drawing_references
 from . import document_generation
 from . import id_document_templates
@@ -444,10 +445,12 @@ class MainWindow(QMainWindow):
         contract_bar.addWidget(contract_combo, 1)
         add_contract_btn = QPushButton("+ Договор")
         add_item_btn = QPushButton("+ Позиция договора")
-        for button in (add_contract_btn, add_item_btn):
+        import_contract_btn = QPushButton("Импорт позиций договора")
+        for button in (add_contract_btn, add_item_btn, import_contract_btn):
             button.setMinimumHeight(40)
         contract_bar.addWidget(add_contract_btn)
         contract_bar.addWidget(add_item_btn)
+        contract_bar.addWidget(import_contract_btn)
         layout.addLayout(contract_bar)
 
         report_bar = QHBoxLayout()
@@ -629,6 +632,103 @@ class MainWindow(QMainWindow):
                 refresh()
             except Exception as exc:
                 QMessageBox.warning(dlg, "Не удалось добавить позицию", str(exc))
+
+        def import_contract_items():
+            contract_id = selected_contract_id()
+            if contract_id is None:
+                QMessageBox.information(dlg, "Импорт позиций договора", "Сначала создай или выбери договор.")
+                return
+            source_id = choose_source("Выбери договор, приложение или смету для разбора")
+            if source_id is None:
+                return
+            source_row = next((row for row in documents if row["id"] == source_id), None)
+            if source_row is None:
+                QMessageBox.warning(dlg, "Импорт позиций договора", "Исходный документ не найден в карточке объекта.")
+                return
+            try:
+                segments = document_processing.extract_document(source_row["stored_path"])
+                candidates = contract_parser.parse_contract_segments(segments, source_id)
+            except Exception as exc:
+                QMessageBox.warning(dlg, "Импорт позиций договора", f"Не удалось разобрать документ:\n{exc}")
+                return
+            if not candidates:
+                QMessageBox.information(
+                    dlg, "Импорт позиций договора",
+                    "Не найдены строки с однозначно распознанными наименованием, единицей измерения и положительным количеством. "
+                    "Проверь, что выбран договор/смета с текстовой таблицей. Ничего не добавлено."
+                )
+                return
+
+            review = QDialog(dlg)
+            review.setWindowTitle("Проверка договорных позиций")
+            review.resize(1180, 560)
+            review_layout = QVBoxLayout(review)
+            review_layout.addWidget(QLabel(
+                f"Найдено кандидатов: {len(candidates)}. Отметь позиции для добавления и проверь шифр, "
+                "наименование, единицу и договорное количество. Автоматического принятия нет."
+            ))
+            review_table = QTableWidget(len(candidates), 6)
+            review_table.setHorizontalHeaderLabels([
+                "Добавить", "Место в документе", "Шифр позиции",
+                "Наименование работ", "Ед.", "Количество по договору"
+            ])
+            review_table.setWordWrap(True)
+            review_table.setSelectionBehavior(QTableWidget.SelectRows)
+            review_table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
+            for row_index, candidate in enumerate(candidates):
+                check = QTableWidgetItem()
+                check.setFlags(Qt.ItemIsEnabled | Qt.ItemIsUserCheckable)
+                check.setCheckState(Qt.Unchecked)
+                check.setToolTip(candidate["evidence"])
+                review_table.setItem(row_index, 0, check)
+                values = [
+                    candidate["source_locator"], candidate["item_code"],
+                    candidate["description"], candidate["unit"], candidate["quantity"]
+                ]
+                for column, value in enumerate(values, start=1):
+                    cell = QTableWidgetItem(str(value))
+                    if column > 1:
+                        cell.setFlags(cell.flags() | Qt.ItemIsEditable)
+                    cell.setToolTip(candidate["evidence"])
+                    review_table.setItem(row_index, column, cell)
+            review_table.resizeRowsToContents()
+            review_layout.addWidget(review_table, 1)
+            buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+            buttons.button(QDialogButtonBox.Ok).setText("Добавить отмеченные позиции")
+            buttons.button(QDialogButtonBox.Cancel).setText("Отмена")
+            buttons.accepted.connect(review.accept)
+            buttons.rejected.connect(review.reject)
+            review_layout.addWidget(buttons)
+            if review.exec() != QDialog.Accepted:
+                return
+
+            added = 0
+            errors = []
+            for row_index, candidate in enumerate(candidates):
+                check = review_table.item(row_index, 0)
+                if check is None or check.checkState() != Qt.Checked:
+                    continue
+                values = [
+                    review_table.item(row_index, column).text().strip()
+                    if review_table.item(row_index, column) else ""
+                    for column in range(2, 6)
+                ]
+                code, description, unit, quantity = values
+                try:
+                    quantity_register.add_contract_item(
+                        contract_id, code, description, unit, quantity,
+                        source_id, candidate["source_locator"], candidate["evidence"]
+                    )
+                    added += 1
+                except Exception as exc:
+                    errors.append(f"{candidate['source_locator']}: {exc}")
+            refresh()
+            summary = f"Добавлено договорных позиций: {added}."
+            if errors:
+                summary += "\n\nНе добавлены:\n" + "\n".join(errors[:12])
+                if len(errors) > 12:
+                    summary += f"\nИ ещё ошибок: {len(errors) - 12}."
+            QMessageBox.information(dlg, "Результат импорта договора", summary)
 
         def add_report():
             contract_id = selected_contract_id()
@@ -968,6 +1068,7 @@ class MainWindow(QMainWindow):
         report_combo.currentIndexChanged.connect(update_report_actions)
         add_contract_btn.clicked.connect(add_contract)
         add_item_btn.clicked.connect(add_item)
+        import_contract_btn.clicked.connect(import_contract_items)
         add_report_btn.clicked.connect(add_report)
         add_line_btn.clicked.connect(add_line)
         import_ks2_btn.clicked.connect(import_ks2)
