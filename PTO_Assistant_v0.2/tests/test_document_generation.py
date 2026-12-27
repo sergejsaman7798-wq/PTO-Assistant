@@ -1,6 +1,7 @@
 import sys
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -313,14 +314,18 @@ class DraftDocumentGenerationTests(unittest.TestCase):
 
     def test_aosr_draft_displays_reference_sources_without_claiming_applicability(self):
         output = self.root / "output" / "aosr_normative_basis.docx"
-        generate_draft_docx(
-            self.project_id,
-            "АОСР — рабочая заготовка",
-            "АОСР — черновик",
-            fields=[{"label": "Номер акта", "value": "АОСР-TEST-01"}],
-            sections=[],
-            output_path=output,
-        )
+        # The registry metadata was last checked on 2026-12-26. Freeze the
+        # document-generation clock so this test stays deterministic on later days.
+        with patch("app.document_generation.datetime") as clock:
+            clock.now.return_value = datetime(2026, 12, 26, 12, tzinfo=timezone.utc)
+            generate_draft_docx(
+                self.project_id,
+                "АОСР — рабочая заготовка",
+                "АОСР — черновик",
+                fields=[{"label": "Номер акта", "value": "АОСР-TEST-01"}],
+                sections=[],
+                output_path=output,
+            )
         parsed = Document(str(output))
         text = "\\n".join(p.text for p in parsed.paragraphs)
         for table in parsed.tables:
