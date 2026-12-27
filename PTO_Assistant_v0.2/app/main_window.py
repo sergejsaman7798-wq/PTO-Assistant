@@ -714,6 +714,12 @@ class MainWindow(QMainWindow):
                     for column in range(2, 6)
                 ]
                 code, description, unit, quantity = values
+                if not code:
+                    errors.append(
+                        f"{candidate['source_locator']}: не указан шифр позиции. "
+                        "Введи его вручную в таблице проверки; программа не придумывает шифры."
+                    )
+                    continue
                 try:
                     quantity_register.add_contract_item(
                         contract_id, code, description, unit, quantity,
