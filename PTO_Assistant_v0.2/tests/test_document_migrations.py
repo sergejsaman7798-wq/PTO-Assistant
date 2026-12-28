@@ -80,9 +80,10 @@ class DocumentMigrationTests(unittest.TestCase):
             columns = {
                 item["name"] for item in con.execute("PRAGMA table_info(documents)")
             }
-            indexes = [
-                item["name"] for item in con.execute("PRAGMA index_list(documents)")
-            ]
+            indexes = {
+                item["name"]: item["unique"]
+                for item in con.execute("PRAGMA index_list(documents)")
+            }
             document_count = con.execute(
                 "SELECT COUNT(*) FROM documents"
             ).fetchone()[0]
@@ -103,7 +104,7 @@ class DocumentMigrationTests(unittest.TestCase):
         self.assertTrue(expected_columns.issubset(columns))
         for column in expected_columns:
             self.assertIsNone(row[column], f"Legacy value for {column} must remain unset")
-        self.assertIn("ux_documents_project_sha256", indexes)
+        self.assertEqual(indexes.get("ix_documents_project_sha256"), 0)
         self.assertEqual(document_count, 1)
 
     def test_legacy_document_record_and_file_survive_migration(self):
