@@ -199,7 +199,7 @@ def create_monthly_report(contract_id, period, report_number, source_document_id
 
 
 def add_monthly_line(report_id, contract_item_id, quantity, source_document_id,
-                     source_locator, evidence):
+                     source_locator, evidence, source_unit=None):
     ensure_schema()
     amount = _quantity(quantity, "Месячный объём")
     locator = _required(source_locator, "Место в КС-2 / исходном документе")
@@ -217,7 +217,7 @@ def add_monthly_line(report_id, contract_item_id, quantity, source_document_id,
         if report["status"] != "draft":
             raise QuantityRegisterError("Изменять можно только черновик месячного отчёта.")
         item = con.execute(
-            "SELECT contract_id FROM quantity_contract_items WHERE id=?",
+            "SELECT contract_id, unit FROM quantity_contract_items WHERE id=?",
             (contract_item_id,),
         ).fetchone()
         if item is None:
@@ -229,6 +229,14 @@ def add_monthly_line(report_id, contract_item_id, quantity, source_document_id,
             raise QuantityRegisterError(
                 "Нельзя привязать объём к позиции другого договора."
             )
+        if source_unit is not None:
+            source_unit_key = " ".join(str(source_unit).strip().casefold().split())
+            contract_unit_key = " ".join(str(item["unit"]).strip().casefold().split())
+            if not source_unit_key or source_unit_key != contract_unit_key:
+                raise QuantityRegisterError(
+                    "Единица измерения КС-2 не совпадает с единицей договорной позиции. "
+                    "Проверь позицию и единицу вручную; автоматическое преобразование запрещено."
+                )
         _document_belongs_to_project(
             con, source_document_id, report["project_id"], "Источник месячного объёма"
         )
