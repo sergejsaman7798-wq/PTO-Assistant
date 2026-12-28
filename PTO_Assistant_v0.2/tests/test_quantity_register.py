@@ -129,6 +129,27 @@ class QuantityRegisterTests(unittest.TestCase):
                 report, self.item_id, "1", self.ks2_doc_1, "строка 1", "Объём 1"
             )
 
+    def test_monthly_line_rejects_source_unit_mismatch(self):
+        report = qr.create_monthly_report(
+            self.contract_id, "2026-03", "КС-2-UNIT", self.ks2_doc_1
+        )
+        with self.assertRaisesRegex(qr.QuantityRegisterError, "Единица измерения КС-2"):
+            qr.add_monthly_line(
+                report, self.item_id, "10", self.ks2_doc_1, "строка 7",
+                "Устройство бетонной подготовки — 10 т", source_unit="т",
+            )
+        self.assertEqual(qr.list_monthly_lines(report), [])
+
+    def test_monthly_line_accepts_same_unit_with_case_and_spacing_normalized(self):
+        report = qr.create_monthly_report(
+            self.contract_id, "2026-03", "КС-2-UNIT-OK", self.ks2_doc_1
+        )
+        qr.add_monthly_line(
+            report, self.item_id, "10", self.ks2_doc_1, "строка 8",
+            "Устройство бетонной подготовки — 10 м3", source_unit=" М3 ",
+        )
+        self.assertEqual(len(qr.list_monthly_lines(report)), 1)
+
     def test_source_document_must_belong_to_same_project(self):
         other_project = db.add_project("Другой объект")
         foreign_doc = db.add_document(
