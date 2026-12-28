@@ -846,7 +846,7 @@ class MainWindow(QMainWindow):
             for report in register["reports"]:
                 status = {"draft": "Черновик", "approved": "Подтверждён", "rejected": "Отклонён"}.get(report["status"], report["status"])
                 report_combo.addItem(
-                    f"{report['period']} • {report['report_number']} • {status}",
+                    f"{report['period']} • {report['report_number']} • {status} • КС-2 ID {report['source_document_id']}",
                     report["id"],
                 )
             if current_report is not None:
@@ -1102,8 +1102,17 @@ class MainWindow(QMainWindow):
             evidence, ok = QInputDialog.getText(dlg, "Основание объёма", "Краткая выдержка из строки КС-2:")
             if not ok or not evidence.strip():
                 return
-            source_id = choose_source("Документ-источник месячного объёма")
-            if source_id is None:
+            source_id = report["source_document_id"]
+            source_row = next((row for row in documents if row["id"] == source_id), None)
+            if source_row is None:
+                QMessageBox.warning(dlg, "Строка объёма", "Закреплённый за отчётом документ КС-2 не найден в карточке объекта.")
+                return
+            confirm = QMessageBox.question(
+                dlg, "Источник месячного объёма",
+                f"Строка будет записана из документа, закреплённого за отчётом:\\n{source_row['original_name']} (ID {source_id})\\n\\nПродолжить?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes,
+            )
+            if confirm != QMessageBox.Yes:
                 return
             try:
                 quantity_register.add_monthly_line(
@@ -1129,12 +1138,17 @@ class MainWindow(QMainWindow):
                 QMessageBox.information(dlg, "Импорт КС-2", "Сначала добавь позиции договора.")
                 return
 
-            source_id = choose_source("Выбери документ КС-2 для разбора")
-            if source_id is None:
-                return
+            source_id = report["source_document_id"]
             source_row = next((row for row in documents if row["id"] == source_id), None)
             if source_row is None:
-                QMessageBox.warning(dlg, "Импорт КС-2", "Исходный документ не найден в карточке объекта.")
+                QMessageBox.warning(dlg, "Импорт КС-2", "Закреплённый за отчётом документ КС-2 не найден в карточке объекта.")
+                return
+            confirm = QMessageBox.question(
+                dlg, "Источник импорта КС-2",
+                f"Для выбранного отчёта будет разобран закреплённый документ:\\n{source_row['original_name']} (ID {source_id})\\n\\nПродолжить?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes,
+            )
+            if confirm != QMessageBox.Yes:
                 return
             try:
                 segments = document_processing.extract_document(source_row["stored_path"])
