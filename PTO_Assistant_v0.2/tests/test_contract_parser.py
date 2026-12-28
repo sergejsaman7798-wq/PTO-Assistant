@@ -55,6 +55,13 @@ class ContractParserTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["description"], "Бетонная подготовка")
 
+    def test_skips_ambiguous_rows_with_extra_columns_without_header(self):
+        rows = contract_parser.parse_contract_segments([{
+            "locator": "строка 9",
+            "text": "1.2 | Устройство бетона | примечание | м3 | 15",
+        }], 23)
+        self.assertEqual(rows, [])
+
     def test_rejects_missing_source_document(self):
         with self.assertRaisesRegex(ValueError, "Не указан исходный документ"):
             contract_parser.parse_contract_segments([], None)
