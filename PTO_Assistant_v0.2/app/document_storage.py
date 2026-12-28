@@ -79,6 +79,34 @@ def _validated_project_directory(project_id, target_dir, base_document=None):
     return resolved
 
 
+def _find_duplicate_including_legacy(project_id, file_hash):
+    """Находит дубль и для старых записей, созданных до хранения SHA-256."""
+    duplicate = db.find_document_by_hash(project_id, file_hash)
+    if duplicate:
+        return duplicate
+
+    # В ранних версиях приложения документы могли сохраниться без контрольной
+    # суммы. Восстанавливаем её по фактическому файлу, не по имени/размеру.
+    for row in db.list_documents(project_id):
+        if row["sha256"]:
+            continue
+        stored = Path(row["stored_path"])
+        if not stored.is_file():
+            continue
+        try:
+            existing_hash = calculate_sha256(stored)
+        except OSError:
+            continue
+        with db.connect() as con:
+            con.execute(
+                "UPDATE documents SET sha256=? WHERE id=? AND sha256 IS NULL",
+                (existing_hash, row["id"]),
+            )
+        if existing_hash == file_hash:
+            return db.find_document_by_hash(project_id, file_hash) or row
+    return db.find_document_by_hash(project_id, file_hash)
+
+
 def store_document(project_id, source_path, target_dir, category="Не классифицирован"):
     """Копирует файл атомарно и удаляет копию, если запись в БД не удалась."""
     target_dir = _validated_project_directory(project_id, target_dir)
@@ -87,7 +115,7 @@ def store_document(project_id, source_path, target_dir, category="Не клас�
         raise FileNotFoundError(f"Файл не найден: {source}")
 
     file_hash = calculate_sha256(source)
-    duplicate = db.find_document_by_hash(project_id, file_hash)
+    duplicate = _find_duplicate_including_legacy(project_id, file_hash)
     if duplicate:
         raise DuplicateDocumentError(duplicate)
 
@@ -171,7 +199,7 @@ def store_revision(project_id, base_document_id, source_path, target_dir):
         )
 
     file_hash = calculate_sha256(source)
-    duplicate = db.find_document_by_hash(project_id, file_hash)
+    duplicate = _find_duplicate_including_legacy(project_id, file_hash)
     if duplicate:
         raise DuplicateDocumentError(duplicate)
 
