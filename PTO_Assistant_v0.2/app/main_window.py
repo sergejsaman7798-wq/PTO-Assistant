@@ -16,6 +16,7 @@ from . import backup
 from . import document_processing
 from . import project_analysis
 from . import quantity_register
+from . import correspondence_register
 from . import ks2_parser
 from . import contract_parser
 from . import drawing_references
@@ -175,6 +176,7 @@ class MainWindow(QMainWindow):
             QPushButton("Создать резервную копию"),
             QPushButton("Восстановить из копии"),
             QPushButton("Реестр объёмов"),
+            QPushButton("Письма и согласования"),
             QPushButton("Создать черновик ИД"),
             QPushButton("+ Добавить документы"),
         ]
@@ -188,6 +190,7 @@ class MainWindow(QMainWindow):
             self.create_backup,
             self.restore_backup,
             self.open_quantity_register,
+            self.open_correspondence_register,
             self.generate_document_draft,
             self.add_documents,
         ]
@@ -410,6 +413,249 @@ class MainWindow(QMainWindow):
         for number, version in enumerate(versions, 1):
             lines.append("Версия " + str(number) + " • " + version["added_at"] + chr(10) + version["stored_path"])
         QMessageBox.information(self, "История версий документа", (chr(10) + chr(10)).join(lines))
+
+
+    def open_correspondence_register(self):
+        """Базовый реестр писем, ответов и согласований текущего объекта."""
+        if not self.current_project_id:
+            QMessageBox.information(self, "Письма и согласования", "Сначала открой строительный объект.")
+            return
+
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Письма и согласования по объекту")
+        dlg.resize(1120, 650)
+        layout = QVBoxLayout(dlg)
+        notice = QLabel(
+            "Реестр хранит запросы, ответы и подтверждённые решения отдельно. "
+            "Отправленное письмо само по себе не меняет договорный срок, договорные объёмы или проектную документацию."
+        )
+        notice.setWordWrap(True)
+        notice.setStyleSheet("background:#F1E7CB;padding:9px;border-radius:4px;")
+        layout.addWidget(notice)
+
+        table = QTableWidget(0, 8)
+        table.setHorizontalHeaderLabels([
+            "№", "Вид", "Тема", "Договор", "Позиция", "Запрошено", "Согласовано", "Статус"
+        ])
+        table.setSelectionBehavior(QTableWidget.SelectRows)
+        table.setSelectionMode(QTableWidget.SingleSelection)
+        table.setEditTriggers(QTableWidget.NoEditTriggers)
+        table.horizontalHeader().setStretchLastSection(True)
+        layout.addWidget(table, 1)
+
+        buttons = QHBoxLayout()
+        add_extension = QPushButton("+ Продление срока")
+        add_material = QPushButton("+ Замена материала")
+        add_other = QPushButton("+ Другое письмо")
+        add_entry = QPushButton("Добавить письмо / ответ")
+        change_status = QPushButton("Изменить статус")
+        close_btn = QPushButton("Закрыть")
+        for button in (add_extension, add_material, add_other, add_entry, change_status, close_btn):
+            buttons.addWidget(button)
+        layout.addLayout(buttons)
+
+        kind_labels = {
+            "extension": "Продление срока",
+            "material_substitution": "Замена материала",
+            "other": "Другое",
+        }
+        status_labels = {
+            "draft": "Черновик", "sent": "Отправлено",
+            "awaiting_response": "Ожидает ответа", "approved": "Согласовано",
+            "approved_with_conditions": "Согласовано с условиями",
+            "rejected": "Отклонено", "withdrawn": "Отозвано",
+        }
+
+        def selected_id():
+            row = table.currentRow()
+            if row < 0:
+                return None
+            cell = table.item(row, 0)
+            return cell.data(Qt.UserRole) if cell else None
+
+        def refresh(select_id=None):
+            records = correspondence_register.list_correspondence(self.current_project_id)
+            table.setRowCount(0)
+            for record in records:
+                row = table.rowCount()
+                table.insertRow(row)
+                values = [
+                    str(record["id"]), kind_labels.get(record["kind"], record["kind"]),
+                    record["title"], record["contract_number"] or "",
+                    (str(record["item_code"]) + " — " + str(record["item_description"]))
+                    if record["item_code"] else "",
+                    record["requested_deadline"] or "",
+                    record["approved_deadline"] or "",
+                    status_labels.get(record["status"], record["status"]),
+                ]
+                for column, value in enumerate(values):
+                    item = QTableWidgetItem(value)
+                    if column == 0:
+                        item.setData(Qt.UserRole, record["id"])
+                    table.setItem(row, column, item)
+                if select_id == record["id"]:
+                    table.selectRow(row)
+            if table.rowCount() and table.currentRow() < 0:
+                table.selectRow(0)
+
+        def create_record(kind):
+            contracts = quantity_register.list_contracts(self.current_project_id)
+            contract_id = None
+            item_id = None
+            if contracts:
+                labels = ["Без привязки к договору"] + [
+                    f'{c["contract_number"]} — {c["title"]}' for c in contracts
+                ]
+                choice, ok = QInputDialog.getItem(dlg, "Привязка к договору", "Договор:", labels, 0, False)
+                if not ok:
+                    return
+                if choice != labels[0]:
+                    contract = contracts[labels.index(choice) - 1]
+                    contract_id = contract["id"]
+                    items = quantity_register.get_contract_register(contract_id)["items"]
+                    if items:
+                        item_labels = ["Без привязки к позиции"] + [
+                            f'{i["item_code"]} — {i["description"]}' for i in items
+                        ]
+                        item_choice, ok = QInputDialog.getItem(
+                            dlg, "Привязка к позиции", "Позиция договора:", item_labels, 0, False
+                        )
+                        if not ok:
+                            return
+                        if item_choice != item_labels[0]:
+                            item_id = items[item_labels.index(item_choice) - 1]["item_id"]
+            title, ok = QInputDialog.getText(dlg, "Новое согласование", "Тема / предмет письма:")
+            if not ok or not title.strip():
+                return
+            deadline = ""
+            original = proposed = reason = ""
+            if kind == "extension":
+                deadline, ok = QInputDialog.getText(
+                    dlg, "Запрос продления", "Запрашиваемая дата (ГГГГ-ММ-ДД):"
+                )
+                if not ok:
+                    return
+            elif kind == "material_substitution":
+                original, ok = QInputDialog.getText(dlg, "Материал по РД", "Материал по проектной документации:")
+                if not ok:
+                    return
+                proposed, ok = QInputDialog.getText(dlg, "Предлагаемый материал", "Предлагаемый материал:")
+                if not ok:
+                    return
+            reason, ok = QInputDialog.getMultiLineText(dlg, "Обоснование", "Причина / обоснование:")
+            if not ok:
+                return
+            try:
+                record_id = correspondence_register.create_correspondence(
+                    self.current_project_id, kind, title, contract_id, item_id,
+                    deadline, original, proposed, reason
+                )
+                refresh(record_id)
+            except Exception as exc:
+                QMessageBox.warning(dlg, "Не удалось создать запись", str(exc))
+
+        def add_correspondence_entry():
+            record_id = selected_id()
+            if record_id is None:
+                QMessageBox.information(dlg, "Переписка", "Сначала выбери запись.")
+                return
+            direction, ok = QInputDialog.getItem(
+                dlg, "Тип документа", "Направление:",
+                ["Исходящее письмо", "Входящий ответ", "Внутренняя запись"], 0, False
+            )
+            if not ok:
+                return
+            direction_value = {
+                "Исходящее письмо": "outgoing", "Входящий ответ": "incoming",
+                "Внутренняя запись": "internal",
+            }[direction]
+            documents = db.list_documents(self.current_project_id)
+            doc_labels = ["Без файла"] + [f'{d["original_name"]} (ID {d["id"]})' for d in documents]
+            doc_choice, ok = QInputDialog.getItem(
+                dlg, "Файл письма", "Документ в карточке объекта:", doc_labels, 0, False
+            )
+            if not ok:
+                return
+            document_id = None
+            if doc_choice != doc_labels[0]:
+                document_id = documents[doc_labels.index(doc_choice) - 1]["id"]
+            number, ok = QInputDialog.getText(dlg, "Реквизиты письма", "Номер письма:")
+            if not ok:
+                return
+            doc_date, ok = QInputDialog.getText(dlg, "Реквизиты письма", "Дата письма (ГГГГ-ММ-ДД):")
+            if not ok:
+                return
+            sender, ok = QInputDialog.getText(dlg, "Отправитель", "Отправитель:")
+            if not ok:
+                return
+            recipient, ok = QInputDialog.getText(dlg, "Получатель", "Получатель:")
+            if not ok:
+                return
+            summary, ok = QInputDialog.getMultiLineText(dlg, "Содержание письма", "Краткое содержание / решение:")
+            if not ok:
+                return
+            try:
+                correspondence_register.add_entry(
+                    record_id, direction_value, summary, document_id,
+                    number, doc_date, sender, recipient
+                )
+                refresh(record_id)
+            except Exception as exc:
+                QMessageBox.warning(dlg, "Не удалось добавить письмо", str(exc))
+
+        def update_status():
+            record_id = selected_id()
+            if record_id is None:
+                QMessageBox.information(dlg, "Статус", "Сначала выбери запись.")
+                return
+            options = [
+                "Черновик", "Отправлено", "Ожидает ответа", "Согласовано",
+                "Согласовано с условиями", "Отклонено", "Отозвано",
+            ]
+            label, ok = QInputDialog.getItem(dlg, "Статус согласования", "Новый статус:", options, 0, False)
+            if not ok:
+                return
+            status_value = {
+                "Черновик": "draft", "Отправлено": "sent",
+                "Ожидает ответа": "awaiting_response", "Согласовано": "approved",
+                "Согласовано с условиями": "approved_with_conditions",
+                "Отклонено": "rejected", "Отозвано": "withdrawn",
+            }[label]
+            deadline = None
+            approved_material = None
+            records = correspondence_register.list_correspondence(self.current_project_id)
+            record = next((x for x in records if x["id"] == record_id), None)
+            if record and record["kind"] == "extension" and status_value in ("approved", "approved_with_conditions"):
+                deadline, ok = QInputDialog.getText(
+                    dlg, "Подтверждённый срок", "Согласованная дата (ГГГГ-ММ-ДД):"
+                )
+                if not ok:
+                    return
+            if record and record["kind"] == "material_substitution" and status_value in ("approved", "approved_with_conditions"):
+                approved_material, ok = QInputDialog.getText(
+                    dlg, "Согласованный материал", "Материал, фактически согласованный к применению:"
+                )
+                if not ok:
+                    return
+            note, ok = QInputDialog.getMultiLineText(dlg, "Основание решения", "Комментарий / ссылка на ответ:")
+            if not ok:
+                return
+            try:
+                correspondence_register.set_status(
+                    record_id, status_value, note, deadline, approved_material
+                )
+                refresh(record_id)
+            except Exception as exc:
+                QMessageBox.warning(dlg, "Не удалось изменить статус", str(exc))
+
+        add_extension.clicked.connect(lambda: create_record("extension"))
+        add_material.clicked.connect(lambda: create_record("material_substitution"))
+        add_other.clicked.connect(lambda: create_record("other"))
+        add_entry.clicked.connect(add_correspondence_entry)
+        change_status.clicked.connect(update_status)
+        close_btn.clicked.connect(dlg.accept)
+        refresh()
+        dlg.exec()
 
     def open_quantity_register(self):
         """Рабочее окно договорных и месячных объёмов текущего объекта."""
