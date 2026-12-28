@@ -64,6 +64,12 @@ def _match_item(code, description, unit, contract_items):
         return {"suggested_item_id": None, "match": "unit_mismatch", "match_reason": "Шифр совпал, но единица измерения отличается."}
     if len(exact_code) > 1:
         return {"suggested_item_id": None, "match": "ambiguous_code", "match_reason": "Найдено несколько позиций договора с таким шифром."}
+    if code_key and not exact_code:
+        return {
+            "suggested_item_id": None,
+            "match": "code_not_found",
+            "match_reason": "Шифр КС-2 не найден среди позиций договора; совпадение только по наименованию не предлагается.",
+        }
     exact_description = [
         item for item in contract_items
         if desc_key and _norm(item.get("description")) == desc_key
