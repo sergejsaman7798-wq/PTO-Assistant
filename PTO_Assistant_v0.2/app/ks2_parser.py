@@ -132,8 +132,9 @@ def parse_ks2_segments(segments, source_document_id, contract_items=None):
             if invalid_header_in_segment:
                 continue
             cells = [part.strip() for part in line.split("|")]
-            if len(cells) < 3:
-                continue
+            # Header recognition must run even for a two-cell row: a merged
+            # header such as "Наименование / единица измерения" is ambiguous
+            # and must invalidate positional fallback for the following rows.
             possible_header = _header_map(cells)
             if possible_header:
                 headers_by_group[group] = possible_header
@@ -147,6 +148,8 @@ def parse_ks2_segments(segments, source_document_id, contract_items=None):
                 invalid_header_in_segment = True
                 continue
             if group in invalid_header_groups:
+                continue
+            if len(cells) < 3:
                 continue
             header = headers_by_group.get(group)
             if header:
