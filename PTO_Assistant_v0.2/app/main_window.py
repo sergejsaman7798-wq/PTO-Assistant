@@ -778,6 +778,13 @@ class MainWindow(QMainWindow):
             if not ok:
                 return
             item = register["items"][labels.index(selected)]
+            source_unit, ok = QInputDialog.getText(
+                dlg, "Единица измерения КС-2",
+                f"Единица измерения в исходной строке КС-2 (договорная: {item['unit']}):",
+                text=item["unit"],
+            )
+            if not ok or not source_unit.strip():
+                return
             quantity, ok = QInputDialog.getText(dlg, "Месячный объём", "Количество по проверенной строке КС-2:")
             if not ok or not quantity.strip():
                 return
@@ -792,7 +799,8 @@ class MainWindow(QMainWindow):
                 return
             try:
                 quantity_register.add_monthly_line(
-                    report_id, item["item_id"], quantity, source_id, locator, evidence
+                    report_id, item["item_id"], quantity, source_id, locator, evidence,
+                    source_unit=source_unit,
                 )
                 refresh()
             except Exception as exc:
@@ -914,7 +922,8 @@ class MainWindow(QMainWindow):
                 try:
                     quantity_register.add_monthly_line(
                         report_id, item_id, quantity, source_id,
-                        candidate["source_locator"], candidate["evidence"]
+                        candidate["source_locator"], candidate["evidence"],
+                        source_unit=candidate["unit"],
                     )
                     added += 1
                 except Exception as exc:
