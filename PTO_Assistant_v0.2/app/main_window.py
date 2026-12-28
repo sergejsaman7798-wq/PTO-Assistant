@@ -448,9 +448,10 @@ class MainWindow(QMainWindow):
         add_material = QPushButton("+ Замена материала")
         add_other = QPushButton("+ Другое письмо")
         add_entry = QPushButton("Добавить письмо / ответ")
+        view_history = QPushButton("История записи")
         change_status = QPushButton("Изменить статус")
         close_btn = QPushButton("Закрыть")
-        for button in (add_extension, add_material, add_other, add_entry, change_status, close_btn):
+        for button in (add_extension, add_material, add_other, add_entry, view_history, change_status, close_btn):
             buttons.addWidget(button)
         layout.addLayout(buttons)
 
@@ -603,6 +604,64 @@ class MainWindow(QMainWindow):
             except Exception as exc:
                 QMessageBox.warning(dlg, "Не удалось добавить письмо", str(exc))
 
+        def show_history():
+            record_id = selected_id()
+            if record_id is None:
+                QMessageBox.information(dlg, "История переписки", "Сначала выбери запись.")
+                return
+            try:
+                details = correspondence_register.get_correspondence(record_id)
+                record = details["record"]
+                lines = [
+                    f"Тема: {record['title']}",
+                    f"Статус: {status_labels.get(record['status'], record['status'])}",
+                    "",
+                    "ПЕРЕПИСКА И ДОКУМЕНТЫ",
+                ]
+                if not details["entries"]:
+                    lines.append("Письма и ответы пока не добавлены.")
+                for entry in details["entries"]:
+                    direction = {
+                        "outgoing": "Исходящее письмо",
+                        "incoming": "Входящий ответ",
+                        "internal": "Внутренняя запись",
+                    }.get(entry["direction"], entry["direction"])
+                    lines.extend([
+                        "",
+                        f"{direction}: {entry['document_number'] or 'без номера'}",
+                        f"Дата: {entry['document_date'] or 'не указана'}",
+                        f"Отправитель: {entry['sender'] or 'не указан'}",
+                        f"Получатель: {entry['recipient'] or 'не указан'}",
+                        f"Содержание: {entry['summary']}",
+                        f"Файл документа ID: {entry['document_id'] or 'не прикреплён'}",
+                    ])
+                lines.extend(["", "ИСТОРИЯ ИЗМЕНЕНИЯ СТАТУСОВ"])
+                if not details["history"]:
+                    lines.append("Изменений статуса пока нет.")
+                for event in details["history"]:
+                    lines.extend([
+                        "",
+                        f"{status_labels.get(event['old_status'], event['old_status'])} → "
+                        f"{status_labels.get(event['new_status'], event['new_status'])}",
+                        f"Дата изменения: {event['created_at']}",
+                        f"Основание / комментарий: {event['note'] or 'не указано'}",
+                    ])
+                history_dialog = QDialog(dlg)
+                history_dialog.setWindowTitle("История переписки и согласования")
+                history_dialog.resize(760, 560)
+                history_layout = QVBoxLayout(history_dialog)
+                history_text = QTextEdit()
+                history_text.setReadOnly(True)
+                history_text.setPlainText("\\n".join(lines))
+                history_layout.addWidget(history_text)
+                history_buttons = QDialogButtonBox(QDialogButtonBox.Close)
+                history_buttons.rejected.connect(history_dialog.reject)
+                history_buttons.accepted.connect(history_dialog.accept)
+                history_layout.addWidget(history_buttons)
+                history_dialog.exec()
+            except Exception as exc:
+                QMessageBox.warning(dlg, "Не удалось открыть историю", str(exc))
+
         def update_status():
             record_id = selected_id()
             if record_id is None:
@@ -652,6 +711,7 @@ class MainWindow(QMainWindow):
         add_material.clicked.connect(lambda: create_record("material_substitution"))
         add_other.clicked.connect(lambda: create_record("other"))
         add_entry.clicked.connect(add_correspondence_entry)
+        view_history.clicked.connect(show_history)
         change_status.clicked.connect(update_status)
         close_btn.clicked.connect(dlg.accept)
         refresh()
