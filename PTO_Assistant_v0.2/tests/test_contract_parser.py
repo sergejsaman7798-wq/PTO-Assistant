@@ -62,6 +62,22 @@ class ContractParserTests(unittest.TestCase):
         }], 23)
         self.assertEqual(rows, [])
 
+    def test_skips_header_when_two_fields_match_same_column(self):
+        rows = contract_parser.parse_contract_segments([{
+            "locator": "страница 5, таблица 1, строка 1",
+            "text": "Наименование работ / ед. измерения | Ед. изм. | Количество\\n"
+                    "Бетонная подготовка / м3 | м3 | 12",
+        }], 24)
+        self.assertEqual(rows, [])
+
+    def test_skips_header_with_duplicate_candidate_columns(self):
+        rows = contract_parser.parse_contract_segments([{
+            "locator": "страница 6, таблица 1, строка 1",
+            "text": "Наименование работ | Наименование работ | Ед. изм. | Количество\\n"
+                    "Бетонная подготовка | Подготовка бетона | м3 | 12",
+        }], 25)
+        self.assertEqual(rows, [])
+
     def test_rejects_missing_source_document(self):
         with self.assertRaisesRegex(ValueError, "Не указан исходный документ"):
             contract_parser.parse_contract_segments([], None)
