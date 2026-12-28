@@ -1264,7 +1264,7 @@ class MainWindow(QMainWindow):
             lines_table = QTableWidget(len(lines), 7)
             lines_table.setHorizontalHeaderLabels([
                 "Шифр", "Наименование", "Ед.", "Количество",
-                "Документ ID", "Место в документе", "Фрагмент-основание"
+                "Исходный документ", "Место в документе", "Фрагмент-основание"
             ])
             lines_table.setEditTriggers(QTableWidget.NoEditTriggers)
             lines_table.setSelectionBehavior(QTableWidget.SelectRows)
@@ -1273,7 +1273,8 @@ class MainWindow(QMainWindow):
             for row_index, line in enumerate(lines):
                 values = [
                     line["item_code"], line["description"], line["unit"],
-                    line["quantity"], str(line["source_document_id"]),
+                    line["quantity"],
+                    f'{line["source_document_name"]} (ID {line["source_document_id"]})',
                     line["source_locator"], line["evidence"],
                 ]
                 for column, value in enumerate(values):
