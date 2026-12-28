@@ -87,7 +87,7 @@ class DocumentStorageTests(unittest.TestCase):
         self.assertEqual(len(db.list_documents(self.project_id)), 1)
         self.assertEqual(legacy_path.read_bytes(), b"same ks2 content")
 
-    def test_different_content_with_same_name_gets_new_path(self):
+    def test_different_content_with_same_name_is_separate_document_not_revision(self):
         first_dir = self.root / "first"
         second_dir = self.root / "second"
         first_dir.mkdir()
@@ -101,7 +101,10 @@ class DocumentStorageTests(unittest.TestCase):
         two = document_storage.store_document(self.project_id, second, self.target)
 
         self.assertNotEqual(one["stored_path"], two["stored_path"])
-        self.assertTrue(Path(two["stored_path"]).name.startswith("акт_v2"))
+        self.assertEqual(Path(two["stored_path"]).name, "акт_2.pdf")
+        self.assertIsNone(two["version_of_id"])
+        self.assertEqual(two["version_number"], 1)
+        self.assertEqual(len(db.list_document_versions(one["id"])), 1)
 
 
     def test_explicit_revision_attaches_to_selected_document_even_if_source_name_differs(self):
