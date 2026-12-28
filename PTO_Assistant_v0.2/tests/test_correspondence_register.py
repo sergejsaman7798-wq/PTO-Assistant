@@ -153,6 +153,7 @@ class CorrespondenceRegisterTests(unittest.TestCase):
         cr.set_status(record_id, "approved", "Условия выполнены")
         details = cr.get_correspondence(record_id)
         self.assertEqual(details["record"]["status"], "approved")
+        self.assertEqual(details["record"]["approved_material"], "Б, марка Б-2")
         self.assertEqual(
             [event["new_status"] for event in details["history"]],
             ["approved_with_conditions", "approved"],
