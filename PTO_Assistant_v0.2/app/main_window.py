@@ -1780,9 +1780,15 @@ class MainWindow(QMainWindow):
 
     def add_documents(self):
         if not self.current_project_id:
-            QMessageBox.information(self,"Выбор объекта","Сначала открой объект."); return
-        paths,_ = QFileDialog.getOpenFileNames(self,"Добавить документы","","Документы (*.pdf *.docx *.xlsx *.txt *.csv *.jpg *.jpeg *.png *.tif *.tiff *.bmp);;Все файлы (*.*)")
-        if not paths: return
+            QMessageBox.information(self, "Выбор объекта", "Сначала открой объект.")
+            return
+        paths, _ = QFileDialog.getOpenFileNames(
+            self, "Добавить документы", "",
+            "Документы (*.pdf *.docx *.xlsx *.txt *.csv *.jpg *.jpeg *.png *.tif *.tiff *.bmp);;Все файлы (*.*)"
+        )
+        if not paths:
+            return
+
         unsupported = [
             Path(path).name for path in paths
             if not document_processing.supports_text_extraction(path)
@@ -1791,33 +1797,108 @@ class MainWindow(QMainWindow):
             answer = QMessageBox.question(
                 self, "Форматы без извлечения текста",
                 "Следующие файлы можно сохранить в карточке объекта, но программа "
-                "не сможет автоматически извлечь из них текст или добавить его в поиск:\\n\\n"
-                + "\\n".join(unsupported)
-                + "\\n\\nСохранить их как обычные вложения?",
+                "не сможет автоматически извлечь из них текст или добавить его в поиск:\n\n"
+                + "\n".join(unsupported)
+                + "\n\nСохранить их как обычные вложения?",
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.No
             )
             if answer != QMessageBox.Yes:
                 return
+
         project = next(r for r in db.list_projects() if r["id"] == self.current_project_id)
         safe = "".join(c if c.isalnum() or c in " -_." else "_" for c in project["name"]).strip() or f"object_{self.current_project_id}"
         target_dir = db.FILES_DIR / f"{self.current_project_id}_{safe}"
-        added, duplicates, errors = 0, [], []
+        added, replaced, existing, errors = 0, 0, [], []
+
         for src in paths:
+            source = Path(src)
             try:
-                document_storage.store_document(self.current_project_id, src, target_dir)
-                added += 1
-            except document_storage.DuplicateDocumentError:
-                duplicates.append(Path(src).name)
+                same_name = db.find_documents_by_name(self.current_project_id, source.name)
+                if same_name:
+                    if len(same_name) == 1:
+                        selected = same_name[0]
+                    else:
+                        labels = [
+                            f"ID {row['id']} • {row['added_at']} • {row['stored_path']}"
+                            for row in same_name
+                        ]
+                        choice, ok = QInputDialog.getItem(
+                            self, "Выбрать документ для замены",
+                            f"Найдено документов с именем «{source.name}». Какой заменить?",
+                            labels, 0, False
+                        )
+                        if not ok:
+                            continue
+                        selected = same_name[labels.index(choice)]
+
+                    replace_box = QMessageBox(self)
+                    replace_box.setWindowTitle("Документ с таким именем уже есть")
+                    replace_box.setText(
+                        f"В объекте уже хранится «{source.name}».\n\n"
+                        "Можно сохранить загружаемый файл как новую редакцию выбранного документа "
+                        "с сохранением предыдущей версии либо добавить его отдельно."
+                    )
+                    replace_button = replace_box.addButton("Заменить существующий", QMessageBox.AcceptRole)
+                    separate_button = replace_box.addButton("Сохранить отдельно", QMessageBox.DestructiveRole)
+                    cancel_button = replace_box.addButton("Отмена", QMessageBox.RejectRole)
+                    replace_box.exec()
+                    clicked = replace_box.clickedButton()
+                    if clicked == cancel_button or clicked is None:
+                        continue
+                    if clicked == replace_button:
+                        if document_storage.calculate_sha256(source) == (selected["sha256"] or ""):
+                            existing.append(f"{source.name}: содержимое уже полностью совпадает с документом ID {selected['id']}.")
+                            continue
+                        result = document_storage.store_revision(
+                            self.current_project_id, selected["id"], src,
+                            Path(selected["stored_path"]).parent
+                        )
+                        replaced += 1
+                        continue
+                    # Явный выбор «Сохранить отдельно» не связывает запись с историей версий.
+                    document_storage.store_document(
+                        self.current_project_id, src, target_dir, allow_duplicate=True
+                    )
+                    added += 1
+                    continue
+
+                try:
+                    document_storage.store_document(self.current_project_id, src, target_dir)
+                    added += 1
+                except document_storage.DuplicateDocumentError as duplicate_error:
+                    duplicate = duplicate_error.existing_document
+                    box = QMessageBox(self)
+                    box.setWindowTitle("Найден точный дубль")
+                    box.setText(
+                        f"Файл «{source.name}» побайтно совпадает с уже сохранённым документом "
+                        f"ID {duplicate['id']} («{duplicate['original_name']}»).\n\n"
+                        "Можно оставить существующий документ или сохранить ещё одну отдельную копию. "
+                        "Новая редакция не создаётся."
+                    )
+                    keep_button = box.addButton("Оставить существующий", QMessageBox.AcceptRole)
+                    separate_button = box.addButton("Сохранить отдельно", QMessageBox.DestructiveRole)
+                    box.addButton("Отмена", QMessageBox.RejectRole)
+                    box.exec()
+                    if box.clickedButton() == separate_button:
+                        document_storage.store_document(
+                            self.current_project_id, src, target_dir, allow_duplicate=True
+                        )
+                        added += 1
+                    elif box.clickedButton() == keep_button:
+                        existing.append(f"{source.name}: используется существующий документ ID {duplicate['id']}.")
             except Exception as exc:
-                errors.append(f"{Path(src).name}: {exc}")
+                errors.append(f"{source.name}: {exc}")
+
         self.refresh_documents()
         messages = []
         if added:
-            messages.append(f"Добавлено файлов: {added}.")
-        if duplicates:
-            messages.append("Повторные файлы пропущены:\n" + "\n".join(duplicates))
+            messages.append(f"Добавлено отдельных документов: {added}.")
+        if replaced:
+            messages.append(f"Заменено с сохранением истории редакций: {replaced}.")
+        if existing:
+            messages.append("Совпадения:\n" + "\n".join(existing))
         if errors:
-            messages.append("Не удалось добавить:\n" + "\n".join(errors))
+            messages.append("Не удалось обработать:\n" + "\n".join(errors))
         if messages:
             QMessageBox.information(self, "Результат добавления", "\n\n".join(messages))
 
