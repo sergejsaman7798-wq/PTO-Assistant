@@ -771,12 +771,13 @@ class MainWindow(QMainWindow):
         drawing_reference_btn = QPushButton("Привязка к чертежу")
         approve_btn = QPushButton("Подтвердить")
         reject_btn = QPushButton("Отклонить")
+        view_lines_btn = QPushButton("Просмотр строк отчёта")
         report_actions = QGridLayout()
         report_actions.setHorizontalSpacing(8)
         report_actions.setVerticalSpacing(8)
         report_action_buttons = (
             add_report_btn, add_line_btn, import_ks2_btn,
-            drawing_reference_btn, approve_btn, reject_btn,
+            drawing_reference_btn, view_lines_btn, approve_btn, reject_btn,
         )
         for index, button in enumerate(report_action_buttons):
             button.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
@@ -1242,6 +1243,52 @@ class MainWindow(QMainWindow):
                     summary += f"\nИ ещё ошибок: {len(errors) - 12}."
             QMessageBox.information(dlg, "Результат импорта КС-2", summary)
 
+        def view_monthly_lines():
+            report_id = selected_report_id()
+            if report_id is None:
+                QMessageBox.information(dlg, "Строки отчёта", "Сначала выбери месячный отчёт.")
+                return
+            try:
+                lines = quantity_register.list_monthly_lines(report_id)
+            except Exception as exc:
+                QMessageBox.warning(dlg, "Строки отчёта", str(exc))
+                return
+            details = QDialog(dlg)
+            details.setWindowTitle("Строки месячного отчёта")
+            details.resize(1100, 560)
+            details_layout = QVBoxLayout(details)
+            details_layout.addWidget(QLabel(
+                "Проверь позицию договора, количество и исходный фрагмент. "
+                "Утверждённый отчёт неизменяем; для исправления черновика отклони его и создай новый."
+            ))
+            lines_table = QTableWidget(len(lines), 7)
+            lines_table.setHorizontalHeaderLabels([
+                "Шифр", "Наименование", "Ед.", "Количество",
+                "Документ ID", "Место в документе", "Фрагмент-основание"
+            ])
+            lines_table.setEditTriggers(QTableWidget.NoEditTriggers)
+            lines_table.setSelectionBehavior(QTableWidget.SelectRows)
+            lines_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+            lines_table.horizontalHeader().setSectionResizeMode(6, QHeaderView.Stretch)
+            for row_index, line in enumerate(lines):
+                values = [
+                    line["item_code"], line["description"], line["unit"],
+                    line["quantity"], str(line["source_document_id"]),
+                    line["source_locator"], line["evidence"],
+                ]
+                for column, value in enumerate(values):
+                    cell = QTableWidgetItem(str(value))
+                    cell.setToolTip(str(value))
+                    lines_table.setItem(row_index, column, cell)
+            lines_table.resizeRowsToContents()
+            details_layout.addWidget(lines_table, 1)
+            details_layout.addWidget(QLabel(f"Всего строк: {len(lines)}"))
+            close = QDialogButtonBox(QDialogButtonBox.Close)
+            close.rejected.connect(details.reject)
+            close.accepted.connect(details.accept)
+            details_layout.addWidget(close)
+            details.exec()
+
         def manage_drawing_reference():
             report_id = selected_report_id()
             if report_id is None:
@@ -1394,6 +1441,7 @@ class MainWindow(QMainWindow):
         add_line_btn.clicked.connect(add_line)
         import_ks2_btn.clicked.connect(import_ks2)
         drawing_reference_btn.clicked.connect(manage_drawing_reference)
+        view_lines_btn.clicked.connect(view_monthly_lines)
         approve_btn.clicked.connect(lambda: change_report_status(True))
         reject_btn.clicked.connect(lambda: change_report_status(False))
 
