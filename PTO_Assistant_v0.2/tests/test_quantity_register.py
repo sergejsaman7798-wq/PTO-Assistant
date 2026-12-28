@@ -164,6 +164,14 @@ class QuantityRegisterTests(unittest.TestCase):
         self.assertEqual(lines[0]["source_document_name"], "ks2-2026-01.pdf")
 
 
+    def test_contract_register_reports_include_bound_source_document(self):
+        report = qr.create_monthly_report(
+            self.contract_id, "2026-03", "КС-2-REGISTER-SOURCE", self.ks2_doc_2
+        )
+        register = qr.get_contract_register(self.contract_id)
+        found = next(row for row in register["reports"] if row["id"] == report)
+        self.assertEqual(found["source_document_id"], self.ks2_doc_2)
+
     def test_monthly_line_must_match_report_source_document(self):
         report = qr.create_monthly_report(
             self.contract_id, "2026-03", "КС-2-SOURCE-MISMATCH", self.ks2_doc_1
