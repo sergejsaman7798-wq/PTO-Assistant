@@ -219,7 +219,8 @@ def set_status(correspondence_id, new_status, note="",
                SET status=?, approved_deadline=COALESCE(?,approved_deadline),
                    approved_material=COALESCE(?,approved_material), updated_at=?
                WHERE id=?""",
-            (new_status, deadline, str(approved_material).strip() if approved_material is not None else None,
+            (new_status, deadline,
+             (str(approved_material).strip() or None) if approved_material is not None else None,
              stamp, correspondence_id),
         )
         con.execute(
