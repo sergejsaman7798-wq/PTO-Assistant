@@ -208,10 +208,10 @@ def set_status(correspondence_id, new_status, note="",
         if row["status"] == new_status:
             raise CorrespondenceError("Этот статус уже установлен.")
         if row["kind"] == "extension" and new_status in ("approved", "approved_with_conditions"):
-            if deadline is None:
+            if deadline is None and not row["approved_deadline"]:
                 raise CorrespondenceError("Для согласованного продления укажи подтверждённую дату.")
         if row["kind"] == "material_substitution" and new_status in ("approved", "approved_with_conditions"):
-            if not str(approved_material or "").strip():
+            if not str(approved_material or row["approved_material"] or "").strip():
                 raise CorrespondenceError("Укажи материал, фактически согласованный к применению.")
         stamp = _now()
         con.execute(
