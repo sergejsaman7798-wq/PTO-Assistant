@@ -54,6 +54,22 @@ class KS2ParserTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["item_code"], "1.1")
 
+    def test_skips_rows_after_ambiguous_header_mapping(self):
+        segments = [{
+            "locator": "лист «КС-2», строка 1",
+            "text": "Наименование / единица измерения | Количество\n"
+                    "Бетонная подготовка | м3 | 15",
+        }]
+        self.assertEqual(ks2_parser.parse_ks2_segments(segments, 42), [])
+
+    def test_skips_header_with_duplicate_description_columns(self):
+        segments = [{
+            "locator": "лист «КС-2», строка 1",
+            "text": "Наименование | Наименование работ | Ед. изм. | Количество\n"
+                    "Бетонная подготовка | Бетонная подготовка | м3 | 15",
+        }]
+        self.assertEqual(ks2_parser.parse_ks2_segments(segments, 42), [])
+
     def test_parses_simple_delimited_row_without_header(self):
         segments = [{"locator": "таблица 1, строка 8",
                      "text": "2.1 | Монтаж арматуры А500С | т | 12,75"}]
