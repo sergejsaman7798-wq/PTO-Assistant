@@ -79,7 +79,7 @@ class QuantityRegisterTests(unittest.TestCase):
             report, self.item_id, "10", self.ks2_doc_1, "таблица 1, строка 3",
             "Объём 10 м3", source_unit="м3",
         )
-        qr.add_monthly_line(*args)
+        qr.add_monthly_line(*args, source_unit="м3")
         with self.assertRaisesRegex(qr.DuplicateQuantityLineError, "уже учтена"):
             qr.add_monthly_line(*args)
 
@@ -92,7 +92,7 @@ class QuantityRegisterTests(unittest.TestCase):
         )
         source_args = (
             self.item_id, "10", self.ks2_doc_1, "таблица 1, строка 3",
-            "Объём 10 м3",
+            "Объём 10 м3", "м3",
         )
         qr.add_monthly_line(jan, *source_args)
         with self.assertRaisesRegex(qr.DuplicateQuantityLineError, "уже учтена"):
@@ -104,7 +104,7 @@ class QuantityRegisterTests(unittest.TestCase):
         )
         source_args = (
             self.item_id, "10", self.ks2_doc_1, "таблица 1, строка 3",
-            "Объём 10 м3",
+            "Объём 10 м3", "м3",
         )
         qr.add_monthly_line(rejected, *source_args)
         qr.reject_monthly_report(rejected)

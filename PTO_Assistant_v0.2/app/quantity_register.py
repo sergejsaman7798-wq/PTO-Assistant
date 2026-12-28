@@ -233,10 +233,10 @@ def add_monthly_line(report_id, contract_item_id, quantity, source_document_id,
         source_unit_key = " ".join(source_measure.casefold().split())
         contract_unit_key = " ".join(str(item["unit"]).strip().casefold().split())
         if source_unit_key != contract_unit_key:
-                raise QuantityRegisterError(
-                    "Единица измерения КС-2 не совпадает с единицей договорной позиции. "
-                    "Проверь позицию и единицу вручную; автоматическое преобразование запрещено."
-                )
+            raise QuantityRegisterError(
+                "Единица измерения КС-2 не совпадает с единицей договорной позиции. "
+                "Проверь позицию и единицу вручную; автоматическое преобразование запрещено."
+            )
         _document_belongs_to_project(
             con, source_document_id, report["project_id"], "Источник месячного объёма"
         )
