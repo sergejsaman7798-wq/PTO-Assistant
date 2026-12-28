@@ -212,5 +212,27 @@ class QuantityRegisterTests(unittest.TestCase):
         self.assertEqual(item["remaining_quantity"], "-5")
 
 
+    def test_same_source_line_cannot_be_assigned_to_two_contract_items(self):
+        second_item_id = qr.add_contract_item(
+            self.contract_id, "1.2", "Другая договорная позиция",
+            "м3", "50", self.contract_doc, "таблица 2, строка 5",
+            "Другая позиция — 50 м3",
+        )
+        report = qr.create_monthly_report(
+            self.contract_id, "2026-03", "КС-2-CROSS-ITEM-DUP", self.ks2_doc_1
+        )
+        source_locator = "таблица 1, строка 9"
+        qr.add_monthly_line(
+            report, self.item_id, "10", self.ks2_doc_1, source_locator,
+            "Одна исходная строка — 10 м3", source_unit="м3",
+        )
+        with self.assertRaisesRegex(qr.DuplicateQuantityLineError, "уже учтена"):
+            qr.add_monthly_line(
+                report, second_item_id, "10", self.ks2_doc_1, source_locator,
+                "Та же исходная строка", source_unit="м3",
+            )
+
+
+
 if __name__ == "__main__":
     unittest.main()

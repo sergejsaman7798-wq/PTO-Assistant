@@ -246,10 +246,10 @@ def add_monthly_line(report_id, contract_item_id, quantity, source_document_id,
             """SELECT l.id
                FROM quantity_monthly_lines l
                JOIN quantity_monthly_reports r ON r.id=l.report_id
-               WHERE r.contract_id=? AND l.contract_item_id=?
-                 AND l.source_document_id=? AND l.source_locator=?
+               WHERE r.contract_id=? AND l.source_document_id=?
+                 AND l.source_locator=?
                  AND r.status IN ('draft', 'approved')""",
-            (report_contract, contract_item_id, source_document_id, locator),
+            (report_contract, source_document_id, locator),
         ).fetchone()
         if duplicate is not None:
             raise DuplicateQuantityLineError(
