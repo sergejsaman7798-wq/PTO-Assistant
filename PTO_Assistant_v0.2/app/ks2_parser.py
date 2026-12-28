@@ -127,7 +127,10 @@ def parse_ks2_segments(segments, source_document_id, contract_items=None):
         if group == locator and re.fullmatch(r"строка\s+\d+", locator, flags=re.IGNORECASE):
             group = "default"
         lines = text.splitlines() if "\n" in text else [text]
+        invalid_header_in_segment = False
         for line in lines:
+            if invalid_header_in_segment:
+                continue
             cells = [part.strip() for part in line.split("|")]
             if len(cells) < 3:
                 continue
@@ -139,6 +142,9 @@ def parse_ks2_segments(segments, source_document_id, contract_items=None):
             if _looks_like_header(cells):
                 invalid_header_groups.add(group)
                 headers_by_group.pop(group, None)
+                # If an ambiguous header and its data rows share one extracted
+                # segment, do not reinterpret those rows using positional rules.
+                invalid_header_in_segment = True
                 continue
             if group in invalid_header_groups:
                 continue

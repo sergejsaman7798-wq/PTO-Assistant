@@ -89,8 +89,12 @@ def init_db():
         _ensure_column(con, "documents", "source_modified_at", "TEXT")
         _ensure_column(con, "documents", "mime_type", "TEXT")
         _ensure_column(con, "documents", "version_of_id", "INTEGER REFERENCES documents(id)")
+        # Exact duplicates are normally caught by document_storage before insert.
+        # Keep a non-unique index because the engineer may explicitly choose
+        # to retain an identical file as a separate document.
+        con.execute("DROP INDEX IF EXISTS ux_documents_project_sha256")
         con.execute("""
-            CREATE UNIQUE INDEX IF NOT EXISTS ux_documents_project_sha256
+            CREATE INDEX IF NOT EXISTS ix_documents_project_sha256
             ON documents(project_id, sha256) WHERE sha256 IS NOT NULL
         """)
         con.commit()

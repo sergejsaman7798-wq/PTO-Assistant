@@ -29,18 +29,15 @@ class VersionAndBackupTests(unittest.TestCase):
         db.APP_DIR, db.FILES_DIR, db.DB_PATH, backup.BACKUP_DIR = self.old_values
         self.temp.cleanup()
 
-    def test_new_same_name_file_is_linked_as_next_version(self):
+    def test_explicit_revision_is_linked_as_next_version(self):
         first = self.root / "акт.pdf"
         first.write_bytes(b"first revision")
         second = self.root / "second_source.pdf"
         second.write_bytes(b"second revision")
         one = document_storage.store_document(self.project_id, first, self.target)
-        # Keep the original logical filename while changing its contents.
-        second_named = self.root / "renamed"
-        second_named.mkdir()
-        second_path = second_named / "акт.pdf"
-        second_path.write_bytes(b"second revision")
-        two = document_storage.store_document(self.project_id, second_path, self.target)
+        two = document_storage.store_revision(
+            self.project_id, one["id"], second, self.target
+        )
 
         self.assertIsNone(one["version_of_id"])
         self.assertEqual(two["version_of_id"], one["id"])
@@ -462,9 +459,11 @@ class VersionAndBackupTests(unittest.TestCase):
 
         second_source_dir = self.root / "revision"
         second_source_dir.mkdir()
-        second_source = second_source_dir / "паспорт.pdf"
+        second_source = second_source_dir / "passport-revision.pdf"
         second_source.write_bytes(b"passport version two")
-        second = document_storage.store_document(self.project_id, second_source, self.target)
+        second = document_storage.store_revision(
+            self.project_id, first["id"], second_source, self.target
+        )
 
         second_project_id = db.add_project("Второй объект", customer="Заказчик 2")
         other_source = self.root / "акт.pdf"
