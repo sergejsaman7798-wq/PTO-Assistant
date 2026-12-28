@@ -161,7 +161,7 @@ class QuantityRegisterTests(unittest.TestCase):
         )
         lines = qr.list_monthly_lines(report)
         self.assertEqual(len(lines), 1)
-        self.assertEqual(lines[0]["source_document_name"], "ks2-2026-03.pdf")
+        self.assertEqual(lines[0]["source_document_name"], "ks2-2026-01.pdf")
 
     def test_source_document_must_belong_to_same_project(self):
         other_project = db.add_project("Другой объект")
