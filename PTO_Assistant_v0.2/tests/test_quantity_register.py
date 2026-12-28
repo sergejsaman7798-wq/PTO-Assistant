@@ -88,7 +88,7 @@ class QuantityRegisterTests(unittest.TestCase):
             self.contract_id, "2026-01", "КС-2-01", self.ks2_doc_1
         )
         feb = qr.create_monthly_report(
-            self.contract_id, "2026-02", "КС-2-02", self.ks2_doc_2
+            self.contract_id, "2026-02", "КС-2-02", self.ks2_doc_1
         )
         source_args = (
             self.item_id, "10", self.ks2_doc_1, "таблица 1, строка 3",
@@ -162,6 +162,18 @@ class QuantityRegisterTests(unittest.TestCase):
         lines = qr.list_monthly_lines(report)
         self.assertEqual(len(lines), 1)
         self.assertEqual(lines[0]["source_document_name"], "ks2-2026-01.pdf")
+
+
+    def test_monthly_line_must_match_report_source_document(self):
+        report = qr.create_monthly_report(
+            self.contract_id, "2026-03", "КС-2-SOURCE-MISMATCH", self.ks2_doc_1
+        )
+        with self.assertRaisesRegex(qr.QuantityRegisterError, "не совпадает с документом"):
+            qr.add_monthly_line(
+                report, self.item_id, "10", self.ks2_doc_2, "таблица 1, строка 11",
+                "Строка из другого КС-2", source_unit="м3",
+            )
+        self.assertEqual(qr.list_monthly_lines(report), [])
 
     def test_source_document_must_belong_to_same_project(self):
         other_project = db.add_project("Другой объект")

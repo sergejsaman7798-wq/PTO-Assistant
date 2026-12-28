@@ -207,7 +207,7 @@ def add_monthly_line(report_id, contract_item_id, quantity, source_document_id,
     source_measure = _required(source_unit, "Единица измерения КС-2")
     with db.connect() as con:
         report = con.execute(
-            """SELECT r.status, c.project_id
+            """SELECT r.status, r.source_document_id, c.project_id
                FROM quantity_monthly_reports r
                JOIN quantity_contracts c ON c.id=r.contract_id
                WHERE r.id=?""",
@@ -236,6 +236,10 @@ def add_monthly_line(report_id, contract_item_id, quantity, source_document_id,
             raise QuantityRegisterError(
                 "Единица измерения КС-2 не совпадает с единицей договорной позиции. "
                 "Проверь позицию и единицу вручную; автоматическое преобразование запрещено."
+            )
+        if source_document_id != report["source_document_id"]:
+            raise QuantityRegisterError(
+                "Источник строки не совпадает с документом, указанным в месячном отчёте."
             )
         _document_belongs_to_project(
             con, source_document_id, report["project_id"], "Источник месячного объёма"
