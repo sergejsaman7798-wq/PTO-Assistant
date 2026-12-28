@@ -14,7 +14,7 @@ from . import document_processing
 
 
 _KS2_MARKER = re.compile(
-    r"кс\\s*[-–—]?\\s*2|акт\\s+о\\s+при[её]мке\\s+выполненных\\s+работ",
+    r"кс\s*[-–—]?\s*2|акт\s+о\s+при[её]мке\s+выполненных\s+работ",
     re.IGNORECASE,
 )
 
