@@ -195,8 +195,16 @@ def set_status(correspondence_id, new_status, note="",
         ).fetchone()
         if row is None:
             raise CorrespondenceError("Запись согласования не найдена.")
-        if row["status"] in ("rejected", "withdrawn"):
-            raise CorrespondenceError("Отклонённое или отозванное согласование нельзя возобновить; создай новую запись.")
+        if row["status"] in ("approved", "rejected", "withdrawn"):
+            raise CorrespondenceError(
+                "Завершённое согласование нельзя переоткрыть или изменить; "
+                "для нового решения создай отдельную запись."
+            )
+        if row["status"] == "approved_with_conditions" and new_status != "approved":
+            raise CorrespondenceError(
+                "Согласование с условиями можно только окончательно подтвердить; "
+                "для другого решения создай отдельную запись."
+            )
         if row["status"] == new_status:
             raise CorrespondenceError("Этот статус уже установлен.")
         if row["kind"] == "extension" and new_status in ("approved", "approved_with_conditions"):
