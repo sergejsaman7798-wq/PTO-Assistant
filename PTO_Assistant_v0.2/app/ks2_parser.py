@@ -30,21 +30,47 @@ def parse_quantity(value):
 def _norm(value):
     return " ".join(re.findall(r"[0-9a-zа-яё]+", str(value or "").casefold()))
 
+_HEADER_ALIASES = {
+    "code": ("шифр", "код позиции", "код", "номер позиции"),
+    "description": ("наименование", "вид работ", "работы"),
+    "unit": ("ед изм", "единица измерения", "единица"),
+    "quantity": ("количество", "объем", "объём"),
+}
+
+
+def _looks_like_header(cells):
+    normalized = [_norm(cell) for cell in cells]
+    matched_fields = set()
+    duplicated_field = False
+    for field, terms in _HEADER_ALIASES.items():
+        matches = [
+            index for index, cell in enumerate(normalized)
+            if any(_norm(term) in cell for term in terms)
+        ]
+        if matches:
+            matched_fields.add(field)
+        if len(matches) > 1:
+            duplicated_field = True
+    return len(matched_fields) >= 2 or duplicated_field
+
+
 def _header_map(cells):
     normalized = [_norm(cell) for cell in cells]
     result = {}
-    aliases = {
-        "code": ("шифр", "код", "номер позиции"),
-        "description": ("наименование", "вид работ", "работы"),
-        "unit": ("ед изм", "единица измерения", "единица"),
-        "quantity": ("количество", "объем", "объём"),
-    }
-    for field, terms in aliases.items():
-        for index, cell in enumerate(normalized):
-            if any(_norm(term) in cell for term in terms):
-                result[field] = index
-                break
-    return result if {"description", "unit", "quantity"}.issubset(result) else None
+    for field, terms in _HEADER_ALIASES.items():
+        matches = [
+            index for index, cell in enumerate(normalized)
+            if any(_norm(term) in cell for term in terms)
+        ]
+        if len(matches) > 1:
+            return None
+        if matches:
+            result[field] = matches[0]
+    if not {"description", "unit", "quantity"}.issubset(result):
+        return None
+    if len(set(result.values())) != len(result):
+        return None
+    return result
 
 def _cell(cells, mapping, field):
     index = mapping.get(field)
@@ -89,6 +115,7 @@ def parse_ks2_segments(segments, source_document_id, contract_items=None):
     candidates = []
     seen = set()
     headers_by_group = {}
+    invalid_header_groups = set()
     for segment in segments or []:
         locator = str(segment.get("locator") or "").strip()
         text = str(segment.get("text") or "")
@@ -107,6 +134,13 @@ def parse_ks2_segments(segments, source_document_id, contract_items=None):
             possible_header = _header_map(cells)
             if possible_header:
                 headers_by_group[group] = possible_header
+                invalid_header_groups.discard(group)
+                continue
+            if _looks_like_header(cells):
+                invalid_header_groups.add(group)
+                headers_by_group.pop(group, None)
+                continue
+            if group in invalid_header_groups:
                 continue
             header = headers_by_group.get(group)
             if header:
