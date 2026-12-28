@@ -328,7 +328,7 @@ def get_contract_register(contract_id):
             (contract_id,),
         ).fetchall()
         reports = con.execute(
-            """SELECT id,period,report_number,status
+            """SELECT id,period,report_number,status,source_document_id
                FROM quantity_monthly_reports WHERE contract_id=?
                ORDER BY period, id""",
             (contract_id,),
