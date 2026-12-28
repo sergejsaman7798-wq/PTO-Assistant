@@ -376,8 +376,7 @@ def list_monthly_lines(report_id):
         rows = con.execute(
             """SELECT l.id, l.report_id, l.contract_item_id, l.quantity,
                       l.source_document_id, l.source_locator, l.evidence,
-                      l.created_at, l.source_document_id,
-                      d.original_name AS source_document_name,
+                      l.created_at, d.original_name AS source_document_name,
                       i.item_code, i.description, i.unit,
                       r.status AS report_status
                FROM quantity_monthly_lines l
