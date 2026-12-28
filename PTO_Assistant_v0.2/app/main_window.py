@@ -1846,7 +1846,11 @@ class MainWindow(QMainWindow):
                     if clicked == cancel_button or clicked is None:
                         continue
                     if clicked == replace_button:
-                        if document_storage.calculate_sha256(source) == (selected["sha256"] or ""):
+                        selected_path = Path(selected["stored_path"])
+                        selected_hash = selected["sha256"] or (
+                            document_storage.calculate_sha256(selected_path) if selected_path.is_file() else None
+                        )
+                        if document_storage.calculate_sha256(source) == selected_hash:
                             existing.append(f"{source.name}: содержимое уже полностью совпадает с документом ID {selected['id']}.")
                             continue
                         result = document_storage.store_revision(
