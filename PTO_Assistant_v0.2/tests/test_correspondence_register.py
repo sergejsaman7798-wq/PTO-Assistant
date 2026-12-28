@@ -125,8 +125,38 @@ class CorrespondenceRegisterTests(unittest.TestCase):
     def test_terminal_status_cannot_be_reopened(self):
         record_id = cr.create_correspondence(self.project_id, "other", "Запрос")
         cr.set_status(record_id, "rejected", "Отказ")
-        with self.assertRaisesRegex(cr.CorrespondenceError, "нельзя возобновить"):
+        with self.assertRaisesRegex(cr.CorrespondenceError, "Завершённое согласование"):
             cr.set_status(record_id, "sent")
+
+    def test_approved_decision_cannot_be_reopened_or_rewritten(self):
+        record_id = cr.create_correspondence(
+            self.project_id, "other", "Согласованное решение"
+        )
+        cr.set_status(record_id, "approved", "Решение получено")
+        with self.assertRaisesRegex(cr.CorrespondenceError, "Завершённое согласование"):
+            cr.set_status(record_id, "sent")
+        details = cr.get_correspondence(record_id)
+        self.assertEqual(details["record"]["status"], "approved")
+        self.assertEqual(len(details["history"]), 1)
+
+    def test_approved_with_conditions_can_only_be_finalized(self):
+        record_id = cr.create_correspondence(
+            self.project_id, "material_substitution", "Замена с условиями",
+            original_material="А", proposed_material="Б",
+        )
+        cr.set_status(
+            record_id, "approved_with_conditions",
+            "При предоставлении паспорта", approved_material="Б, марка Б-2",
+        )
+        with self.assertRaisesRegex(cr.CorrespondenceError, "только окончательно подтвердить"):
+            cr.set_status(record_id, "sent")
+        cr.set_status(record_id, "approved", "Условия выполнены")
+        details = cr.get_correspondence(record_id)
+        self.assertEqual(details["record"]["status"], "approved")
+        self.assertEqual(
+            [event["new_status"] for event in details["history"]],
+            ["approved_with_conditions", "approved"],
+        )
 
     def test_invalid_dates_are_rejected(self):
         with self.assertRaisesRegex(cr.CorrespondenceError, "ГГГГ-ММ-ДД"):
