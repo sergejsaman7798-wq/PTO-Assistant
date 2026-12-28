@@ -18,6 +18,7 @@ from . import project_analysis
 from . import quantity_register
 from . import correspondence_register
 from . import ks2_parser
+from . import ks2_duplicate_detector
 from . import contract_parser
 from . import drawing_references
 from . import document_generation
@@ -1813,6 +1814,52 @@ class MainWindow(QMainWindow):
         for src in paths:
             source = Path(src)
             try:
+                # A logical KS-2 duplicate can have another filename or PDF
+                # metadata. Warn only; the engineer chooses existing or separate.
+                logical_duplicates = ks2_duplicate_detector.find_logical_duplicates(
+                    self.current_project_id, src
+                )
+                if logical_duplicates:
+                    labels = [
+                        f"{row['original_name']} (ID {row['id']})"
+                        for row in logical_duplicates
+                    ]
+                    selected_label, ok = QInputDialog.getItem(
+                        self, "Возможный дубль КС-2",
+                        "Содержимое КС-2 совпадает с уже сохранённым документом. "
+                        "Это предупреждение по извлечённому тексту, а не автоматическое решение. "
+                        "Выбери найденный документ:",
+                        labels, 0, False
+                    )
+                    if not ok:
+                        continue
+                    duplicate = logical_duplicates[labels.index(selected_label)]
+                    box = QMessageBox(self)
+                    box.setWindowTitle("Подтверждение обработки дубля КС-2")
+                    box.setText(
+                        f"Вероятно, это тот же акт КС-2, что и документ ID {duplicate['id']} "
+                        f"«{duplicate['original_name']}». "
+                        "Имя файла и PDF metadata не учитываются при сравнении текста. "
+                        "Автоматическая замена и связывание не выполняются."
+                    )
+                    use_button = box.addButton("Использовать существующий", QMessageBox.AcceptRole)
+                    separate_button = box.addButton("Сохранить отдельно", QMessageBox.DestructiveRole)
+                    cancel_button = box.addButton("Отмена", QMessageBox.RejectRole)
+                    box.exec()
+                    if box.clickedButton() == use_button:
+                        existing.append(
+                            f"{source.name}: выбран существующий КС-2 ID {duplicate['id']}."
+                        )
+                        continue
+                    if box.clickedButton() == separate_button:
+                        document_storage.store_document(
+                            self.current_project_id, src, target_dir, allow_duplicate=True
+                        )
+                        added += 1
+                        continue
+                    if box.clickedButton() == cancel_button or box.clickedButton() is None:
+                        continue
+
                 same_name = db.find_documents_by_name(self.current_project_id, source.name)
                 if same_name:
                     if len(same_name) == 1:
