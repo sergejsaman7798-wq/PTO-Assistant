@@ -24,12 +24,21 @@ _HEADER_ALIASES = {
 
 def _looks_like_header(cells):
     normalized = [_norm(cell) for cell in cells]
-    return any(
-        _norm(term) in cell
-        for cell in normalized
-        for terms in _HEADER_ALIASES.values()
-        for term in terms
-    )
+    matched_fields = set()
+    duplicated_field = False
+    for field, terms in _HEADER_ALIASES.items():
+        matches = [
+            index for index, cell in enumerate(normalized)
+            if any(_norm(term) in cell for term in terms)
+        ]
+        if matches:
+            matched_fields.add(field)
+        if len(matches) > 1:
+            duplicated_field = True
+    # Одна фраза вроде «работы по устройству» в обычной строке
+    # не должна блокировать таблицу. Признаки заголовка — несколько
+    # разных типов полей либо дублирование кандидатов одного поля.
+    return len(matched_fields) >= 2 or duplicated_field
 
 
 def _header_map(cells):
