@@ -14,16 +14,28 @@ def _norm(value):
     return " ".join(re.findall(r"[0-9a-zа-яё]+", str(value or "").casefold()))
 
 
+_HEADER_ALIASES = {
+    "code": ("шифр", "код позиции", "код"),
+    "description": ("наименование", "вид работ", "работы"),
+    "unit": ("ед изм", "единица измерения", "единица"),
+    "quantity": ("количество", "кол во", "объем", "объём", "количество по договору", "количество по смете"),
+}
+
+
+def _looks_like_header(cells):
+    normalized = [_norm(cell) for cell in cells]
+    return any(
+        _norm(term) in cell
+        for cell in normalized
+        for terms in _HEADER_ALIASES.values()
+        for term in terms
+    )
+
+
 def _header_map(cells):
     normalized = [_norm(cell) for cell in cells]
-    aliases = {
-        "code": ("шифр", "код позиции", "код"),
-        "description": ("наименование", "вид работ", "работы"),
-        "unit": ("ед изм", "единица измерения", "единица"),
-        "quantity": ("количество", "кол во", "объем", "объём", "количество по договору", "количество по смете"),
-    }
     result = {}
-    for field, terms in aliases.items():
+    for field, terms in _HEADER_ALIASES.items():
         matches = [
             index for index, cell in enumerate(normalized)
             if any(_norm(term) in cell for term in terms)
@@ -49,6 +61,7 @@ def parse_contract_segments(segments, source_document_id):
     candidates = []
     seen = set()
     headers_by_group = {}
+    invalid_header_groups = set()
     for segment in segments or []:
         locator = str(segment.get("locator") or "").strip()
         raw_text = str(segment.get("text") or "")
@@ -64,6 +77,16 @@ def parse_contract_segments(segments, source_document_id):
             mapping = _header_map(cells)
             if mapping:
                 headers_by_group[group] = mapping
+                invalid_header_groups.discard(group)
+                continue
+            if _looks_like_header(cells):
+                # Неоднозначный заголовок блокирует fallback-разбор строк
+                # этой таблицы: иначе заголовок мог бы быть проигнорирован,
+                # а данные ошибочно разобраны по позиции столбцов.
+                invalid_header_groups.add(group)
+                headers_by_group.pop(group, None)
+                continue
+            if group in invalid_header_groups:
                 continue
             header = headers_by_group.get(group)
             if header:
