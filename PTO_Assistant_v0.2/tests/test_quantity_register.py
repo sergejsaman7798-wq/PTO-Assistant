@@ -46,14 +46,14 @@ class QuantityRegisterTests(unittest.TestCase):
         )
         qr.add_monthly_line(
             jan, self.item_id, "30,250", self.ks2_doc_1, "таблица 1, строка 3",
-            "За январь — 30,250 м3",
+            "За январь — 30,250 м3", source_unit="м3",
         )
         feb = qr.create_monthly_report(
             self.contract_id, "2026-02", "КС-2-02", self.ks2_doc_2
         )
         qr.add_monthly_line(
             feb, self.item_id, "20.125", self.ks2_doc_2, "таблица 1, строка 3",
-            "За февраль — 20,125 м3",
+            "За февраль — 20,125 м3", source_unit="м3",
         )
 
         draft_profile = qr.get_contract_register(self.contract_id)["items"][0]
@@ -77,7 +77,7 @@ class QuantityRegisterTests(unittest.TestCase):
         )
         args = (
             report, self.item_id, "10", self.ks2_doc_1, "таблица 1, строка 3",
-            "Объём 10 м3",
+            "Объём 10 м3", source_unit="м3",
         )
         qr.add_monthly_line(*args)
         with self.assertRaisesRegex(qr.DuplicateQuantityLineError, "уже учтена"):
@@ -126,8 +126,19 @@ class QuantityRegisterTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(qr.QuantityRegisterError, "другого договора"):
             qr.add_monthly_line(
-                report, self.item_id, "1", self.ks2_doc_1, "строка 1", "Объём 1"
+                report, self.item_id, "1", self.ks2_doc_1, "строка 1", "Объём 1", source_unit="м3"
             )
+
+    def test_monthly_line_requires_source_unit(self):
+        report = qr.create_monthly_report(
+            self.contract_id, "2026-03", "КС-2-UNIT-MISSING", self.ks2_doc_1
+        )
+        with self.assertRaisesRegex(qr.QuantityRegisterError, "Единица измерения КС-2"):
+            qr.add_monthly_line(
+                report, self.item_id, "10", self.ks2_doc_1, "строка 6",
+                "Устройство бетонной подготовки — 10 м3", source_unit="",
+            )
+        self.assertEqual(qr.list_monthly_lines(report), [])
 
     def test_monthly_line_rejects_source_unit_mismatch(self):
         report = qr.create_monthly_report(
@@ -182,7 +193,7 @@ class QuantityRegisterTests(unittest.TestCase):
         qr.approve_monthly_report(report)
         with self.assertRaisesRegex(qr.QuantityRegisterError, "только черновик"):
             qr.add_monthly_line(
-                report, self.item_id, "1", self.ks2_doc_1, "строка 2", "1 м3"
+                report, self.item_id, "1", self.ks2_doc_1, "строка 2", "1 м3", source_unit="м3"
             )
 
     def test_over_contract_volume_is_reported_not_silently_hidden(self):
@@ -190,7 +201,7 @@ class QuantityRegisterTests(unittest.TestCase):
             self.contract_id, "2026-01", "КС-2-06", self.ks2_doc_1
         )
         qr.add_monthly_line(
-            report, self.item_id, "105", self.ks2_doc_1, "строка 1", "105 м3"
+            report, self.item_id, "105", self.ks2_doc_1, "строка 1", "105 м3", source_unit="м3"
         )
         qr.approve_monthly_report(report)
         item = qr.get_contract_register(self.contract_id)["items"][0]

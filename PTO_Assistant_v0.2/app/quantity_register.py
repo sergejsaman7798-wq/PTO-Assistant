@@ -144,6 +144,7 @@ def add_contract_item(contract_id, item_code, description, unit, contract_quanti
     amount = _quantity(contract_quantity, "Договорное количество")
     locator = _required(source_locator, "Место в исходном документе")
     proof = _required(evidence, "Фрагмент-основание")
+    source_measure = _required(source_unit, "Единица измерения КС-2")
     with db.connect() as con:
         contract = con.execute(
             "SELECT project_id FROM quantity_contracts WHERE id=?", (contract_id,)
@@ -199,7 +200,7 @@ def create_monthly_report(contract_id, period, report_number, source_document_id
 
 
 def add_monthly_line(report_id, contract_item_id, quantity, source_document_id,
-                     source_locator, evidence, source_unit=None):
+                     source_locator, evidence, source_unit):
     ensure_schema()
     amount = _quantity(quantity, "Месячный объём")
     locator = _required(source_locator, "Место в КС-2 / исходном документе")
@@ -229,10 +230,9 @@ def add_monthly_line(report_id, contract_item_id, quantity, source_document_id,
             raise QuantityRegisterError(
                 "Нельзя привязать объём к позиции другого договора."
             )
-        if source_unit is not None:
-            source_unit_key = " ".join(str(source_unit).strip().casefold().split())
-            contract_unit_key = " ".join(str(item["unit"]).strip().casefold().split())
-            if not source_unit_key or source_unit_key != contract_unit_key:
+        source_unit_key = " ".join(source_measure.casefold().split())
+        contract_unit_key = " ".join(str(item["unit"]).strip().casefold().split())
+        if source_unit_key != contract_unit_key:
                 raise QuantityRegisterError(
                     "Единица измерения КС-2 не совпадает с единицей договорной позиции. "
                     "Проверь позицию и единицу вручную; автоматическое преобразование запрещено."
