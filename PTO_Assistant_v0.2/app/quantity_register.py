@@ -144,7 +144,6 @@ def add_contract_item(contract_id, item_code, description, unit, contract_quanti
     amount = _quantity(contract_quantity, "Договорное количество")
     locator = _required(source_locator, "Место в исходном документе")
     proof = _required(evidence, "Фрагмент-основание")
-    source_measure = _required(source_unit, "Единица измерения КС-2")
     with db.connect() as con:
         contract = con.execute(
             "SELECT project_id FROM quantity_contracts WHERE id=?", (contract_id,)
@@ -205,6 +204,7 @@ def add_monthly_line(report_id, contract_item_id, quantity, source_document_id,
     amount = _quantity(quantity, "Месячный объём")
     locator = _required(source_locator, "Место в КС-2 / исходном документе")
     proof = _required(evidence, "Фрагмент-основание")
+    source_measure = _required(source_unit, "Единица измерения КС-2")
     with db.connect() as con:
         report = con.execute(
             """SELECT r.status, c.project_id
