@@ -80,7 +80,7 @@ class DocumentProcessingTests(unittest.TestCase):
 
         segments = document_processing.extract_document(path)
         row = next(part for part in segments if "Устройство бетонной подготовки" in part["text"])
-        self.assertIn(" |  | ", row["text"])
+        self.assertIn(" | | ", row["text"])
 
         candidates = contract_parser.parse_contract_segments(segments, 42)
         self.assertEqual(len(candidates), 1)
