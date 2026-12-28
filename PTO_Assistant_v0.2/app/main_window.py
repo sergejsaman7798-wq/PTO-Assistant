@@ -1190,6 +1190,8 @@ class MainWindow(QMainWindow):
                 for column, value in enumerate(values, start=1):
                     cell = QTableWidgetItem(str(value))
                     cell.setToolTip(candidate["evidence"])
+                    if column in (1, 2, 3):
+                        cell.setFlags(cell.flags() & ~Qt.ItemIsEditable)
                     review_table.setItem(row_index, column, cell)
                 position_combo = QComboBox()
                 position_combo.addItem("— выбрать вручную —", None)
@@ -1225,12 +1227,14 @@ class MainWindow(QMainWindow):
                     errors.append(f"{candidate['source_locator']}: не выбрана позиция договора")
                     continue
                 quantity_cell = review_table.item(row_index, 5)
+                unit_cell = review_table.item(row_index, 4)
                 quantity = quantity_cell.text().strip() if quantity_cell else ""
+                source_unit = unit_cell.text().strip() if unit_cell else ""
                 try:
                     quantity_register.add_monthly_line(
                         report_id, item_id, quantity, source_id,
                         candidate["source_locator"], candidate["evidence"],
-                        source_unit=candidate["unit"],
+                        source_unit=source_unit,
                     )
                     added += 1
                 except Exception as exc:
