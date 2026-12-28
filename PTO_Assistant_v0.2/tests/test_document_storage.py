@@ -52,6 +52,41 @@ class DocumentStorageTests(unittest.TestCase):
 
         self.assertEqual(len(db.list_documents(self.project_id)), 1)
 
+    def test_exact_duplicate_of_legacy_record_without_hash_is_skipped(self):
+        legacy_path = self.target / "КС-2.pdf"
+        legacy_path.parent.mkdir(parents=True, exist_ok=True)
+        legacy_path.write_bytes(b"same ks2 content")
+        db.add_document(
+            self.project_id, "КС-2.pdf", legacy_path, category="КС-2"
+        )
+        incoming = self.root / "КС-2-копия.pdf"
+        incoming.write_bytes(b"same ks2 content")
+
+        with self.assertRaises(document_storage.DuplicateDocumentError):
+            document_storage.store_document(self.project_id, incoming, self.target)
+
+        rows = db.list_documents(self.project_id)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["sha256"], document_storage.calculate_sha256(legacy_path))
+
+    def test_revision_rejects_duplicate_of_legacy_document_without_hash(self):
+        legacy_path = self.target / "КС-2.pdf"
+        legacy_path.parent.mkdir(parents=True, exist_ok=True)
+        legacy_path.write_bytes(b"same ks2 content")
+        legacy_id = db.add_document(
+            self.project_id, "КС-2.pdf", legacy_path, category="КС-2"
+        )
+        incoming = self.root / "КС-2-повтор.pdf"
+        incoming.write_bytes(b"same ks2 content")
+
+        with self.assertRaises(document_storage.DuplicateDocumentError):
+            document_storage.store_revision(
+                self.project_id, legacy_id, incoming, self.target
+            )
+
+        self.assertEqual(len(db.list_documents(self.project_id)), 1)
+        self.assertEqual(legacy_path.read_bytes(), b"same ks2 content")
+
     def test_different_content_with_same_name_gets_new_path(self):
         first_dir = self.root / "first"
         second_dir = self.root / "second"
