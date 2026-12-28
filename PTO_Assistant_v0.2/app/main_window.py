@@ -652,7 +652,7 @@ class MainWindow(QMainWindow):
                 history_layout = QVBoxLayout(history_dialog)
                 history_text = QTextEdit()
                 history_text.setReadOnly(True)
-                history_text.setPlainText("\\n".join(lines))
+                history_text.setPlainText("\n".join(lines))
                 history_layout.addWidget(history_text)
                 history_buttons = QDialogButtonBox(QDialogButtonBox.Close)
                 history_buttons.rejected.connect(history_dialog.reject)
