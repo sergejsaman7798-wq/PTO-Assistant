@@ -10,6 +10,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 from app import database as db
 from app import document_processing
+from app import contract_parser
 
 
 class DocumentProcessingTests(unittest.TestCase):
@@ -65,6 +66,29 @@ class DocumentProcessingTests(unittest.TestCase):
         found = next(part for part in parts if "А500С" in part["text"])
         self.assertEqual(found["locator"], "лист «Ведомость», строка 2")
         self.assertIn("125.5", found["text"])
+
+    def test_xlsx_contract_table_preserves_empty_interior_columns(self):
+        from openpyxl import Workbook
+        path = self.docs_dir / "смета-с-пустой-колонкой.xlsx"
+        workbook = Workbook()
+        sheet = workbook.active
+        sheet.title = "Смета"
+        sheet.append(["Шифр позиции", "Наименование работ", "Примечание",
+                      "Ед. изм.", "Количество по договору"])
+        sheet.append(["1.2", "Устройство бетонной подготовки", None, "м3", 15.5])
+        workbook.save(path)
+
+        segments = document_processing.extract_document(path)
+        row = next(part for part in segments if "Устройство бетонной подготовки" in part["text"])
+        self.assertIn(" |  | ", row["text"])
+
+        candidates = contract_parser.parse_contract_segments(segments, 42)
+        self.assertEqual(len(candidates), 1)
+        self.assertEqual(candidates[0]["item_code"], "1.2")
+        self.assertEqual(candidates[0]["description"], "Устройство бетонной подготовки")
+        self.assertEqual(candidates[0]["unit"], "м3")
+        self.assertEqual(candidates[0]["quantity"], "15.5")
+        self.assertEqual(candidates[0]["source_locator"], "лист «Смета», строка 2")
 
     def test_index_and_project_search_return_source_location(self):
         path = self.docs_dir / "акт.txt"

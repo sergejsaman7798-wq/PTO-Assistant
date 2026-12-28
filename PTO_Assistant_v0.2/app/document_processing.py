@@ -255,10 +255,19 @@ def extract_document(path):
             try:
                 for sheet in workbook.worksheets:
                     for row_number, row in enumerate(sheet.iter_rows(values_only=True), 1):
-                        values = [str(value) for value in row if value is not None and str(value).strip()]
-                        item = _segment(f"лист «{sheet.title}», строка {row_number}", " | ".join(values))
-                        if item:
-                            result.append(item)
+                        # Keep empty cells between populated columns: contract and
+                        # estimate parsers rely on stable column positions. Trim only
+                        # trailing empty cells, which carry no tabular information.
+                        values = [str(value) if value is not None else "" for value in row]
+                        while values and not values[-1].strip():
+                            values.pop()
+                        if any(value.strip() for value in values):
+                            item = _segment(
+                                f"лист «{sheet.title}», строка {row_number}",
+                                " | ".join(values),
+                            )
+                            if item:
+                                result.append(item)
             finally:
                 workbook.close()
 
