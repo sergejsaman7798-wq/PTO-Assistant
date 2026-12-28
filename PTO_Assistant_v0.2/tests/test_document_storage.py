@@ -52,6 +52,21 @@ class DocumentStorageTests(unittest.TestCase):
 
         self.assertEqual(len(db.list_documents(self.project_id)), 1)
 
+    def test_exact_duplicate_can_be_saved_separately_after_user_choice(self):
+        first = self.root / "original.pdf"
+        second = self.root / "copy.pdf"
+        first.write_bytes(b"identical content")
+        second.write_bytes(b"identical content")
+        document_storage.store_document(self.project_id, first, self.target)
+
+        result = document_storage.store_document(
+            self.project_id, second, self.target, allow_duplicate=True
+        )
+
+        self.assertIsNone(result["version_of_id"])
+        self.assertEqual(len(db.list_documents(self.project_id)), 2)
+        self.assertTrue(Path(result["stored_path"]).is_file())
+
     def test_exact_duplicate_of_legacy_record_without_hash_is_skipped(self):
         legacy_path = self.target / "КС-2.pdf"
         legacy_path.parent.mkdir(parents=True, exist_ok=True)
