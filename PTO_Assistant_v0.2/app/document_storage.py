@@ -107,7 +107,7 @@ def _find_duplicate_including_legacy(project_id, file_hash):
     return db.find_document_by_hash(project_id, file_hash)
 
 
-def store_document(project_id, source_path, target_dir, category="Не классифицирован"):
+def store_document(project_id, source_path, target_dir, category="Не классифицирован", allow_duplicate=False):
     """Копирует файл атомарно и удаляет копию, если запись в БД не удалась."""
     target_dir = _validated_project_directory(project_id, target_dir)
     source = Path(source_path)
@@ -115,20 +115,18 @@ def store_document(project_id, source_path, target_dir, category="Не клас�
         raise FileNotFoundError(f"Файл не найден: {source}")
 
     file_hash = calculate_sha256(source)
-    duplicate = _find_duplicate_including_legacy(project_id, file_hash)
-    if duplicate:
-        raise DuplicateDocumentError(duplicate)
+    if not allow_duplicate:
+        duplicate = _find_duplicate_including_legacy(project_id, file_hash)
+        if duplicate:
+            raise DuplicateDocumentError(duplicate)
 
-    same_name = db.find_documents_by_name(project_id, source.name)
+    # Совпадение имени не означает новую редакцию. Версии создаются только
+    # через store_revision после явного подтверждения инженера.
     root_document_id = None
     version_number = 1
-    if same_name:
-        latest = same_name[-1]
-        root_document_id = latest["version_of_id"] or latest["id"]
-        version_number = len(db.list_document_versions(root_document_id)) + 1
 
     target_dir.mkdir(parents=True, exist_ok=True)
-    destination = _available_destination(target_dir, source.name, version_number if root_document_id else None)
+    destination = _available_destination(target_dir, source.name)
     temporary = target_dir / f".{source.name}.{uuid.uuid4().hex}.part"
 
     try:
@@ -151,7 +149,7 @@ def store_document(project_id, source_path, target_dir, category="Не клас�
             file_extension=source.suffix.lower(),
             source_modified_at=source_modified,
             mime_type=mime_type,
-            version_of_id=root_document_id,
+            version_of_id=None,
         )
         return {
             "id": document_id,
@@ -162,7 +160,7 @@ def store_document(project_id, source_path, target_dir, category="Не клас�
             "file_extension": source.suffix.lower(),
             "source_modified_at": source_modified,
             "mime_type": mime_type,
-            "version_of_id": root_document_id,
+            "version_of_id": None,
             "version_number": version_number,
         }
     except Exception:
