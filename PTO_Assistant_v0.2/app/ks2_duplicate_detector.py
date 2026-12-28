@@ -33,10 +33,13 @@ def normalize_extracted_text(segments):
 
 
 def fingerprint_ks2_segments(segments, filename=""):
-    """Возвращает fingerprint только для достаточно содержательных документов КС-2."""
+    """Возвращает fingerprint только для достаточно содержательных документов КС-2.
+
+    Имя файла намеренно не используется для классификации: оно не является
+    доказательством того, что содержимое документа относится к КС-2.
+    """
     normalized = normalize_extracted_text(segments)
-    marker_text = f"{filename} {normalized}"
-    if not _KS2_MARKER.search(marker_text) or len(normalized) < 80:
+    if not _KS2_MARKER.search(normalized) or len(normalized) < 80:
         return None
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 

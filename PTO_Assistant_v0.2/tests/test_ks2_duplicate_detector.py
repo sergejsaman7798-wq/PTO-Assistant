@@ -47,6 +47,21 @@ class KS2DuplicateDetectorTests(unittest.TestCase):
         ordinary = [{"locator": "страница 1", "text": self.text.replace("КС-2", "Счёт-фактура").replace("Акт о приёмке выполненных работ", "Счёт-фактура")}]
         self.assertIsNone(ks2_duplicate_detector.fingerprint_ks2_segments(ordinary, "invoice.pdf"))
 
+    def test_filename_ks2_marker_does_not_classify_unrelated_content(self):
+        ordinary = [{
+            "locator": "страница 1",
+            "text": (
+                "Счёт на оплату № 17 от 30.11.2026. "
+                "Поставщик ООО Поставщик, покупатель ООО Покупатель. "
+                "Оплата поставки строительных материалов по договору подряда."
+            ),
+        }]
+        self.assertIsNone(
+            ks2_duplicate_detector.fingerprint_ks2_segments(
+                ordinary, "КС-2_скан.pdf"
+            )
+        )
+
     def test_short_document_is_not_fingerprinted(self):
         self.assertIsNone(
             ks2_duplicate_detector.fingerprint_ks2_segments(
