@@ -88,6 +88,20 @@ class KS2ParserTests(unittest.TestCase):
         self.assertIsNone(rows[0]["suggested_item_id"])
         self.assertEqual(rows[0]["match"], "unit_mismatch")
 
+    def test_different_nonempty_code_does_not_fall_back_to_description_match(self):
+        items = [{
+            "item_id": 41, "item_code": "1.2", 
+            "description": "Устройство бетонной подготовки", "unit": "м3",
+        }]
+        rows = ks2_parser.parse_ks2_segments(
+            [{"locator": "строка 6",
+              "text": "1.3 | Устройство бетонной подготовки | м3 | 15"}],
+            3, items
+        )
+        self.assertEqual(len(rows), 1)
+        self.assertIsNone(rows[0]["suggested_item_id"])
+        self.assertEqual(rows[0]["match"], "code_not_found")
+
     def test_ambiguous_code_is_not_matched(self):
         items = [
             {"item_id": 9, "item_code": "1.2", "description": "Бетон", "unit": "м3"},
