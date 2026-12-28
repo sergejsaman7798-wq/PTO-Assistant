@@ -24,11 +24,22 @@ def _header_map(cells):
     }
     result = {}
     for field, terms in aliases.items():
-        for index, cell in enumerate(normalized):
-            if any(_norm(term) in cell for term in terms):
-                result[field] = index
-                break
-    return result if {"description", "unit", "quantity"}.issubset(result) else None
+        matches = [
+            index for index, cell in enumerate(normalized)
+            if any(_norm(term) in cell for term in terms)
+        ]
+        if len(matches) > 1:
+            return None
+        if matches:
+            result[field] = matches[0]
+    required = {"description", "unit", "quantity"}
+    if not required.issubset(result):
+        return None
+    # Один и тот же столбец не может одновременно быть, например,
+    # наименованием и единицей измерения.
+    if len(set(result.values())) != len(result):
+        return None
+    return result
 
 
 def parse_contract_segments(segments, source_document_id):
