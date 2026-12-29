@@ -294,5 +294,69 @@ class QuantityRegisterTests(unittest.TestCase):
 
 
 
+    def test_contract_batch_rolls_back_all_items_on_duplicate_code(self):
+        items = [
+            {
+                "item_code": "2.1", "description": "Первая позиция",
+                "unit": "м3", "contract_quantity": "10",
+                "source_document_id": self.contract_doc,
+                "source_locator": "таблица 3, строка 1", "evidence": "Первая — 10 м3",
+            },
+            {
+                "item_code": "2.1", "description": "Дублирующая позиция",
+                "unit": "м3", "contract_quantity": "5",
+                "source_document_id": self.contract_doc,
+                "source_locator": "таблица 3, строка 2", "evidence": "Вторая — 5 м3",
+            },
+        ]
+        with self.assertRaisesRegex(qr.QuantityRegisterError, "таким шифром уже есть"):
+            qr.add_contract_items(self.contract_id, items)
+        register = qr.get_contract_register(self.contract_id)
+        self.assertEqual(len(register["items"]), 1)
+
+    def test_contract_batch_rolls_back_when_later_item_has_invalid_quantity(self):
+        items = [
+            {
+                "item_code": "3.1", "description": "Корректная позиция",
+                "unit": "м3", "contract_quantity": "10",
+                "source_document_id": self.contract_doc,
+                "source_locator": "таблица 4, строка 1", "evidence": "10 м3",
+            },
+            {
+                "item_code": "3.2", "description": "Некорректная позиция",
+                "unit": "м3", "contract_quantity": "0",
+                "source_document_id": self.contract_doc,
+                "source_locator": "таблица 4, строка 2", "evidence": "0 м3",
+            },
+        ]
+        with self.assertRaisesRegex(qr.QuantityRegisterError, "больше нуля"):
+            qr.add_contract_items(self.contract_id, items)
+        self.assertEqual(len(qr.get_contract_register(self.contract_id)["items"]), 1)
+
+    def test_contract_batch_rejects_foreign_source_and_rolls_back(self):
+        other_project = db.add_project("Другой объект для пакетного импорта")
+        foreign_doc = db.add_document(
+            other_project, "foreign-contract.pdf", db.FILES_DIR / "foreign-contract.pdf"
+        )
+        items = [
+            {
+                "item_code": "4.1", "description": "Корректная позиция",
+                "unit": "м3", "contract_quantity": "10",
+                "source_document_id": self.contract_doc,
+                "source_locator": "таблица 5, строка 1", "evidence": "10 м3",
+            },
+            {
+                "item_code": "4.2", "description": "Чужой источник",
+                "unit": "м3", "contract_quantity": "5",
+                "source_document_id": foreign_doc,
+                "source_locator": "таблица 5, строка 2", "evidence": "5 м3",
+            },
+        ]
+        with self.assertRaisesRegex(qr.QuantityRegisterError, "выбранном строительном объекте"):
+            qr.add_contract_items(self.contract_id, items)
+        self.assertEqual(len(qr.get_contract_register(self.contract_id)["items"]), 1)
+
+
+
 if __name__ == "__main__":
     unittest.main()

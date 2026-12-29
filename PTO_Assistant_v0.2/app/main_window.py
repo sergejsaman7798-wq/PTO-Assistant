@@ -1010,8 +1010,7 @@ class MainWindow(QMainWindow):
             if review.exec() != QDialog.Accepted:
                 return
 
-            added = 0
-            errors = []
+            batch = []
             for row_index, candidate in enumerate(candidates):
                 check = review_table.item(row_index, 0)
                 if check is None or check.checkState() != Qt.Checked:
@@ -1023,26 +1022,40 @@ class MainWindow(QMainWindow):
                 ]
                 code, description, unit, quantity = values
                 if not code:
-                    errors.append(
+                    QMessageBox.warning(
+                        dlg, "Импорт позиций договора",
                         f"{candidate['source_locator']}: не указан шифр позиции. "
-                        "Введи его вручную в таблице проверки; программа не придумывает шифры."
+                        "Введи его вручную. Ничего не добавлено."
                     )
-                    continue
-                try:
-                    quantity_register.add_contract_item(
-                        contract_id, code, description, unit, quantity,
-                        source_id, candidate["source_locator"], candidate["evidence"]
-                    )
-                    added += 1
-                except Exception as exc:
-                    errors.append(f"{candidate['source_locator']}: {exc}")
+                    return
+                batch.append({
+                    "item_code": code,
+                    "description": description,
+                    "unit": unit,
+                    "contract_quantity": quantity,
+                    "source_document_id": source_id,
+                    "source_locator": candidate["source_locator"],
+                    "evidence": candidate["evidence"],
+                })
+
+            if not batch:
+                QMessageBox.information(
+                    dlg, "Импорт позиций договора", "Не выбраны позиции. Ничего не добавлено."
+                )
+                return
+            try:
+                inserted = quantity_register.add_contract_items(contract_id, batch)
+            except Exception as exc:
+                QMessageBox.warning(
+                    dlg, "Импорт позиций договора",
+                    f"Пакет не добавлен. Все изменения отменены.\n\n{exc}"
+                )
+                return
             refresh()
-            summary = f"Добавлено договорных позиций: {added}."
-            if errors:
-                summary += "\n\nНе добавлены:\n" + "\n".join(errors[:12])
-                if len(errors) > 12:
-                    summary += f"\nИ ещё ошибок: {len(errors) - 12}."
-            QMessageBox.information(dlg, "Результат импорта договора", summary)
+            QMessageBox.information(
+                dlg, "Результат импорта договора",
+                f"Успешно добавлено договорных позиций: {len(inserted)}."
+            )
 
         def add_report():
             contract_id = selected_contract_id()

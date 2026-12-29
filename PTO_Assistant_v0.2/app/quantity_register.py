@@ -135,38 +135,65 @@ def create_contract(project_id, contract_number, title, source_document_id=None)
         return cur.lastrowid
 
 
-def add_contract_item(contract_id, item_code, description, unit, contract_quantity,
-                      source_document_id, source_locator, evidence):
-    ensure_schema()
+def _add_contract_item_in_connection(con, contract_id, item_code, description,
+                                      unit, contract_quantity, source_document_id,
+                                      source_locator, evidence):
     code = _required(item_code, "Шифр позиции")
     name = _required(description, "Наименование позиции")
     measure = _required(unit, "Единица измерения")
     amount = _quantity(contract_quantity, "Договорное количество")
     locator = _required(source_locator, "Место в исходном документе")
     proof = _required(evidence, "Фрагмент-основание")
-    with db.connect() as con:
-        contract = con.execute(
-            "SELECT project_id FROM quantity_contracts WHERE id=?", (contract_id,)
-        ).fetchone()
-        if contract is None:
-            raise QuantityRegisterError("Договор не найден.")
-        _document_belongs_to_project(
-            con, source_document_id, contract["project_id"], "Источник договорной позиции"
+    contract = con.execute(
+        "SELECT project_id FROM quantity_contracts WHERE id=?", (contract_id,)
+    ).fetchone()
+    if contract is None:
+        raise QuantityRegisterError("Договор не найден.")
+    _document_belongs_to_project(
+        con, source_document_id, contract["project_id"], "Источник договорной позиции"
+    )
+    try:
+        cur = con.execute(
+            """INSERT INTO quantity_contract_items
+               (contract_id,item_code,description,unit,contract_quantity,
+                source_document_id,source_locator,evidence,created_at)
+               VALUES(?,?,?,?,?,?,?,?,?)""",
+            (contract_id, code, name, measure, amount, source_document_id,
+             locator, proof, _now()),
         )
-        try:
-            cur = con.execute(
-                """INSERT INTO quantity_contract_items
-                   (contract_id,item_code,description,unit,contract_quantity,
-                    source_document_id,source_locator,evidence,created_at)
-                   VALUES(?,?,?,?,?,?,?,?,?)""",
-                (contract_id, code, name, measure, amount, source_document_id,
-                 locator, proof, _now()),
-            )
-        except sqlite3.IntegrityError as exc:
-            raise QuantityRegisterError(
-                "Позиция с таким шифром уже есть в этом договоре."
-            ) from exc
-        return cur.lastrowid
+    except sqlite3.IntegrityError as exc:
+        raise QuantityRegisterError(
+            "Позиция с таким шифром уже есть в этом договоре."
+        ) from exc
+    return cur.lastrowid
+
+
+def add_contract_item(contract_id, item_code, description, unit, contract_quantity,
+                      source_document_id, source_locator, evidence):
+    ensure_schema()
+    with db.connect() as con:
+        return _add_contract_item_in_connection(
+            con, contract_id, item_code, description, unit, contract_quantity,
+            source_document_id, source_locator, evidence,
+        )
+
+
+def add_contract_items(contract_id, items):
+    """Добавляет пакет договорных позиций одной транзакцией или откатывает его целиком."""
+    ensure_schema()
+    batch = list(items or [])
+    if not batch:
+        raise QuantityRegisterError("Не выбраны позиции для импорта.")
+    inserted = []
+    with db.connect() as con:
+        for item in batch:
+            inserted.append(_add_contract_item_in_connection(
+                con, contract_id, item["item_code"], item["description"],
+                item["unit"], item["contract_quantity"],
+                item["source_document_id"], item["source_locator"],
+                item["evidence"],
+            ))
+    return inserted
 
 
 def create_monthly_report(contract_id, period, report_number, source_document_id):
