@@ -21,6 +21,18 @@ STATUSES = (
 KINDS = ("extension", "material_substitution", "other")
 DIRECTIONS = ("outgoing", "incoming", "internal")
 
+# Допустимые переходы: статус согласования движется только вперёд.
+# Из draft допускаются внутреннее решение и завершение/отзыв без отправки.
+STATUS_TRANSITIONS = {
+    "draft": {"sent", "approved", "approved_with_conditions", "rejected", "withdrawn"},
+    "sent": {"awaiting_response", "approved", "approved_with_conditions", "rejected", "withdrawn"},
+    "awaiting_response": {"approved", "approved_with_conditions", "rejected", "withdrawn"},
+    "approved_with_conditions": {"approved"},
+    "approved": set(),
+    "rejected": set(),
+    "withdrawn": set(),
+}
+
 
 def _now():
     return datetime.now().isoformat(timespec="seconds")
@@ -207,6 +219,11 @@ def set_status(correspondence_id, new_status, note="",
             )
         if row["status"] == new_status:
             raise CorrespondenceError("Этот статус уже установлен.")
+        if new_status not in STATUS_TRANSITIONS[row["status"]]:
+            raise CorrespondenceError(
+                "Недопустимый переход статуса: согласование нельзя вернуть на предыдущий этап. "
+                "Проверь текущий статус или создай отдельную запись."
+            )
         if row["kind"] == "extension" and new_status in ("approved", "approved_with_conditions"):
             if deadline is None and not row["approved_deadline"]:
                 raise CorrespondenceError("Для согласованного продления укажи подтверждённую дату.")
