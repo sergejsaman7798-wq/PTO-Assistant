@@ -954,7 +954,7 @@ class MainWindow(QMainWindow):
                 QMessageBox.warning(dlg, "Импорт позиций договора", "Исходный документ не найден в карточке объекта.")
                 return
             try:
-                segments = document_processing.extract_document(source_row["stored_path"])
+                segments = document_processing.extract_stored_document(source_id)
                 candidates = contract_parser.parse_contract_segments(segments, source_id)
             except Exception as exc:
                 QMessageBox.warning(dlg, "Импорт позиций договора", f"Не удалось разобрать документ:\n{exc}")
@@ -1151,7 +1151,7 @@ class MainWindow(QMainWindow):
             if confirm != QMessageBox.Yes:
                 return
             try:
-                segments = document_processing.extract_document(source_row["stored_path"])
+                segments = document_processing.extract_stored_document(source_id)
                 candidates = ks2_parser.parse_ks2_segments(
                     segments, source_id, register["items"]
                 )
