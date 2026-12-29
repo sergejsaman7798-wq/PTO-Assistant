@@ -83,6 +83,23 @@ class QuantityRegisterTests(unittest.TestCase):
         with self.assertRaisesRegex(qr.DuplicateQuantityLineError, "уже учтена"):
             qr.add_monthly_line(*args, source_unit="м3")
 
+    def test_source_locator_duplicate_ignores_case_and_whitespace(self):
+        report = qr.create_monthly_report(
+            self.contract_id, "2026-03", "КС-2-LOCATOR-NORMALIZED", self.ks2_doc_1
+        )
+        qr.add_monthly_line(
+            report, self.item_id, "10", self.ks2_doc_1,
+            "Таблица 1,   Строка 3", "Объём 10 м3", source_unit="м3",
+        )
+        with self.assertRaisesRegex(qr.DuplicateQuantityLineError, "уже учтена"):
+            qr.add_monthly_line(
+                report, self.item_id, "10", self.ks2_doc_1,
+                " таблица 1, строка 3 ", "Повтор той же строки", source_unit="м3",
+            )
+        lines = qr.list_monthly_lines(report)
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(lines[0]["source_locator"], "Таблица 1,   Строка 3")
+
     def test_same_source_line_cannot_be_reused_in_another_month(self):
         jan = qr.create_monthly_report(
             self.contract_id, "2026-01", "КС-2-01", self.ks2_doc_1
