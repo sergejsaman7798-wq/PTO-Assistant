@@ -81,8 +81,9 @@ def parse_contract_segments(segments, source_document_id):
             group = "default"
         for line in (raw_text.splitlines() if "\n" in raw_text else [raw_text]):
             cells = [part.strip() for part in line.split("|")]
-            if len(cells) < 3:
-                continue
+            # Сначала распознаём заголовок независимо от числа ячеек:
+            # объединённый/сокращённый заголовок из двух столбцов тоже
+            # может быть неоднозначным и должен блокировать fallback.
             mapping = _header_map(cells)
             if mapping:
                 headers_by_group[group] = mapping
@@ -94,6 +95,8 @@ def parse_contract_segments(segments, source_document_id):
                 # а данные ошибочно разобраны по позиции столбцов.
                 invalid_header_groups.add(group)
                 headers_by_group.pop(group, None)
+                continue
+            if len(cells) < 3:
                 continue
             if group in invalid_header_groups:
                 continue
