@@ -266,16 +266,23 @@ def _add_monthly_line_in_connection(con, report_id, contract_item_id, quantity,
     _document_belongs_to_project(
         con, source_document_id, report["project_id"], "Источник месячного объёма"
     )
-    duplicate = con.execute(
-        """SELECT l.id
+    # Locator is a human-readable reference and may differ only by case or
+    # whitespace. Compare a canonical key so cosmetic formatting cannot let
+    # the same source row be imported twice. Preserve the original locator.
+    locator_key = " ".join(locator.casefold().split())
+    existing_locators = con.execute(
+        """SELECT l.source_locator
            FROM quantity_monthly_lines l
            JOIN quantity_monthly_reports r ON r.id=l.report_id
            WHERE r.contract_id=? AND l.source_document_id=?
-             AND l.source_locator=?
              AND r.status IN ('draft', 'approved')""",
-        (report["contract_id"], source_document_id, locator),
-    ).fetchone()
-    if duplicate is not None:
+        (report["contract_id"], source_document_id),
+    ).fetchall()
+    duplicate = any(
+        " ".join(str(row["source_locator"]).casefold().split()) == locator_key
+        for row in existing_locators
+    )
+    if duplicate:
         raise DuplicateQuantityLineError(
             "Эта позиция из этого места исходного документа уже учтена по договору."
         )
