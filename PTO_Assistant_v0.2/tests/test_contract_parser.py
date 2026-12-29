@@ -70,6 +70,15 @@ class ContractParserTests(unittest.TestCase):
         }], 24)
         self.assertEqual(rows, [])
 
+    def test_ambiguous_two_column_header_blocks_positional_fallback(self):
+        rows = contract_parser.parse_contract_segments([
+            {"locator": "страница 1, таблица 1, строка 1",
+             "text": "Наименование работ / единица измерения | Количество"},
+            {"locator": "страница 1, таблица 1, строка 2",
+             "text": "1.1 | Бетонная подготовка | м3 | 12"},
+        ], 26)
+        self.assertEqual(rows, [])
+
     def test_skips_header_with_duplicate_candidate_columns(self):
         rows = contract_parser.parse_contract_segments([{
             "locator": "страница 6, таблица 1, строка 1",
