@@ -1230,8 +1230,8 @@ class MainWindow(QMainWindow):
             if review.exec() != QDialog.Accepted:
                 return
 
-            added = 0
-            errors = []
+            batch = []
+            selection_errors = []
             for row_index, candidate in enumerate(candidates):
                 check = review_table.item(row_index, 0)
                 if check is None or check.checkState() != Qt.Checked:
@@ -1239,28 +1239,44 @@ class MainWindow(QMainWindow):
                 position_combo = review_table.cellWidget(row_index, 6)
                 item_id = position_combo.currentData() if position_combo else None
                 if item_id is None:
-                    errors.append(f"{candidate['source_locator']}: не выбрана позиция договора")
+                    selection_errors.append(
+                        f"{candidate['source_locator']}: не выбрана позиция договора"
+                    )
                     continue
                 quantity_cell = review_table.item(row_index, 5)
                 unit_cell = review_table.item(row_index, 4)
-                quantity = quantity_cell.text().strip() if quantity_cell else ""
-                source_unit = unit_cell.text().strip() if unit_cell else ""
-                try:
-                    quantity_register.add_monthly_line(
-                        report_id, item_id, quantity, source_id,
-                        candidate["source_locator"], candidate["evidence"],
-                        source_unit=source_unit,
-                    )
-                    added += 1
-                except Exception as exc:
-                    errors.append(f"{candidate['source_locator']}: {exc}")
+                batch.append({
+                    "contract_item_id": item_id,
+                    "quantity": quantity_cell.text().strip() if quantity_cell else "",
+                    "source_document_id": source_id,
+                    "source_locator": candidate["source_locator"],
+                    "evidence": candidate["evidence"],
+                    "source_unit": unit_cell.text().strip() if unit_cell else "",
+                })
+            if not batch and not selection_errors:
+                QMessageBox.information(
+                    dlg, "Импорт КС-2", "Не отмечено ни одной строки для добавления."
+                )
+                return
+            if selection_errors:
+                QMessageBox.warning(
+                    dlg, "Импорт КС-2",
+                    "Пакет не добавлен:\n" + "\n".join(selection_errors[:12])
+                )
+                return
+            try:
+                added_ids = quantity_register.add_monthly_lines(report_id, batch)
+            except Exception as exc:
+                QMessageBox.warning(
+                    dlg, "Импорт КС-2",
+                    f"Пакет не добавлен. Все строки оставлены без изменений.\n\n{exc}"
+                )
+                return
             refresh()
-            summary = f"Добавлено строк в черновик: {added}."
-            if errors:
-                summary += "\n\nНе добавлены:\n" + "\n".join(errors[:12])
-                if len(errors) > 12:
-                    summary += f"\nИ ещё ошибок: {len(errors) - 12}."
-            QMessageBox.information(dlg, "Результат импорта КС-2", summary)
+            QMessageBox.information(
+                dlg, "Результат импорта КС-2",
+                f"Добавлено строк в черновик: {len(added_ids)}. Пакет записан целиком."
+            )
 
         def view_monthly_lines():
             report_id = selected_report_id()
