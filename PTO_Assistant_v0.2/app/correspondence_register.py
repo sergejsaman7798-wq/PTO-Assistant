@@ -213,6 +213,11 @@ def set_status(correspondence_id, new_status, note="",
         if row["kind"] == "material_substitution" and new_status in ("approved", "approved_with_conditions"):
             if not str(approved_material or row["approved_material"] or "").strip():
                 raise CorrespondenceError("Укажи материал, фактически согласованный к применению.")
+        if new_status in ("approved", "approved_with_conditions") and not str(note or "").strip():
+            raise CorrespondenceError(
+                "Для подтверждения решения укажи документальное или внутреннее основание "
+                "в комментарии к истории согласования."
+            )
         stamp = _now()
         con.execute(
             """UPDATE project_correspondence
