@@ -200,6 +200,44 @@ class DocumentProcessingTests(unittest.TestCase):
             document_processing.extract_document(path)
 
 
+    def test_stored_document_extraction_rejects_modified_file(self):
+        import hashlib
+        path = self.docs_dir / "изменённый-источник.txt"
+        path.write_text("Исходное содержимое КС-2", encoding="utf-8")
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        document_id = db.add_document(
+            self.project_id, path.name, path,
+            sha256=digest, file_size=path.stat().st_size,
+            file_extension=".txt",
+        )
+        path.write_text("Подменённое содержимое КС-2", encoding="utf-8")
+
+        with self.assertRaisesRegex(
+            document_processing.DocumentProcessingError, "Контрольная сумма"
+        ):
+            document_processing.extract_stored_document(document_id)
+
+    def test_stored_document_extraction_rejects_missing_file(self):
+        path = self.docs_dir / "отсутствующий-источник.txt"
+        path.write_text("Исходное содержимое", encoding="utf-8")
+        document_id = self._add_document(path)
+        path.unlink()
+
+        with self.assertRaisesRegex(
+            document_processing.DocumentProcessingError, "не найден"
+        ):
+            document_processing.extract_stored_document(document_id)
+
+    def test_stored_document_extraction_preserves_source_locator(self):
+        path = self.docs_dir / "проверенный-источник.txt"
+        path.write_text("Первая строка\\nСтрока КС-2", encoding="utf-8")
+        document_id = self._add_document(path)
+
+        segments = document_processing.extract_stored_document(document_id)
+
+        self.assertEqual(segments[1]["locator"], "строка 2")
+        self.assertEqual(segments[1]["text"], "Строка КС-2")
+
     def test_index_rejects_file_hash_mismatch_and_preserves_previous_index(self):
         import hashlib
         path = self.docs_dir / "проверка-хеша.txt"
