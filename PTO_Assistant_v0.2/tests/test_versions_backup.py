@@ -473,6 +473,14 @@ class VersionAndBackupTests(unittest.TestCase):
             contract_id, "1.1", "Проверка договорной позиции", "м3", "100",
             first["id"], "таблица 1, строка 2", "100 м3"
         )
+        report_id = qr.create_monthly_report(
+            contract_id, "2026-12", "КС-2-РЕЗЕРВ", first["id"]
+        )
+        qr.add_monthly_line(
+            report_id, item_id, "12", first["id"],
+            "лист КС-2, строка 1", "12 м3", "м3"
+        )
+        qr.approve_monthly_report(report_id)
         correspondence_id = cr.create_correspondence(
             self.project_id, "extension", "Проверка восстановления согласования",
             contract_id=contract_id, contract_item_id=item_id,
@@ -554,6 +562,13 @@ class VersionAndBackupTests(unittest.TestCase):
         self.assertEqual(restored_contract["id"], contract_id)
         restored_register = qr.get_contract_register(contract_id)
         self.assertEqual(restored_register["items"][0]["item_code"], "1.1")
+        self.assertEqual(restored_register["items"][0]["approved_quantity"], "12")
+        self.assertEqual(restored_register["items"][0]["remaining_quantity"], "88")
+        self.assertEqual(restored_register["reports"][0]["id"], report_id)
+        self.assertEqual(restored_register["reports"][0]["status"], "approved")
+        self.assertEqual(
+            restored_register["reports"][0]["source_document_id"], first["id"]
+        )
         restored_correspondence = cr.get_correspondence(correspondence_id)
         self.assertEqual(restored_correspondence["record"]["contract_id"], contract_id)
         self.assertEqual(restored_correspondence["record"]["contract_item_id"], item_id)
