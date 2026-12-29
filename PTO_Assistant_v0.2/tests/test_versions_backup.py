@@ -465,6 +465,24 @@ class VersionAndBackupTests(unittest.TestCase):
             self.project_id, first["id"], second_source, self.target
         )
 
+        contract_id = qr.create_contract(
+            self.project_id, "ДОГ-РЕЗЕРВ", "Договор для проверки восстановления", first["id"]
+        )
+        item_id = qr.add_contract_item(
+            contract_id, "1.1", "Проверка договорной позиции", "м3", "100",
+            first["id"], "таблица 1, строка 2", "100 м3"
+        )
+        correspondence_id = cr.create_correspondence(
+            self.project_id, "extension", "Проверка восстановления согласования",
+            contract_id=contract_id, contract_item_id=item_id,
+            requested_deadline="2027-03-15", reason="Проверка резервной копии",
+        )
+        cr.add_entry(
+            correspondence_id, "outgoing", "Запрос направлен",
+            second["id"], "исх. 12", "2026-12-27", "Подрядчик", "Заказчик",
+        )
+        cr.set_status(correspondence_id, "sent", "Письмо отправлено")
+
         second_project_id = db.add_project("Второй объект", customer="Заказчик 2")
         other_source = self.root / "акт.pdf"
         other_source.write_bytes(b"act for second project")
@@ -530,6 +548,22 @@ class VersionAndBackupTests(unittest.TestCase):
                          ("page:1", "Заводской номер 12345"))
         self.assertEqual(analysis["schema_version"], 1)
         self.assertIn('"confidence":0.98', analysis["result_json"])
+
+        restored_contract = qr.list_contracts(self.project_id)[0]
+        self.assertEqual(restored_contract["id"], contract_id)
+        restored_register = qr.get_contract_register(contract_id)
+        self.assertEqual(restored_register["items"][0]["item_code"], "1.1")
+        restored_correspondence = cr.get_correspondence(correspondence_id)
+        self.assertEqual(restored_correspondence["record"]["contract_id"], contract_id)
+        self.assertEqual(restored_correspondence["record"]["contract_item_id"], item_id)
+        self.assertEqual(restored_correspondence["record"]["requested_deadline"], "2027-03-15")
+        self.assertEqual(restored_correspondence["record"]["status"], "sent")
+        self.assertEqual(len(restored_correspondence["entries"]), 1)
+        self.assertEqual(restored_correspondence["entries"][0]["document_id"], second["id"])
+        self.assertEqual(
+            [event["new_status"] for event in restored_correspondence["history"]],
+            ["sent"],
+        )
 
 
     def test_database_validation_rejects_foreign_key_violations(self):
