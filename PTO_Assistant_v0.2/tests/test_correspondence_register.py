@@ -145,6 +145,30 @@ class CorrespondenceRegisterTests(unittest.TestCase):
         history = cr.get_correspondence(approved_id)["history"]
         self.assertEqual(history[0]["note"], "Входящее письмо № 17 от 2026-12-28")
 
+    def test_status_transitions_cannot_move_backwards(self):
+        record_id = cr.create_correspondence(
+            self.project_id, "other", "Проверка последовательности статусов"
+        )
+        cr.set_status(record_id, "sent", "Письмо отправлено")
+        with self.assertRaisesRegex(cr.CorrespondenceError, "нельзя вернуть"):
+            cr.set_status(record_id, "draft", "Попытка вернуть в черновик")
+        details = cr.get_correspondence(record_id)
+        self.assertEqual(details["record"]["status"], "sent")
+        self.assertEqual(
+            [event["new_status"] for event in details["history"]],
+            ["sent"],
+        )
+
+        cr.set_status(record_id, "awaiting_response", "Ожидаем ответ")
+        with self.assertRaisesRegex(cr.CorrespondenceError, "нельзя вернуть"):
+            cr.set_status(record_id, "sent", "Повторная отправка")
+        details = cr.get_correspondence(record_id)
+        self.assertEqual(details["record"]["status"], "awaiting_response")
+        self.assertEqual(
+            [event["new_status"] for event in details["history"]],
+            ["sent", "awaiting_response"],
+        )
+
     def test_terminal_status_cannot_be_reopened(self):
         record_id = cr.create_correspondence(self.project_id, "other", "Запрос")
         cr.set_status(record_id, "rejected", "Отказ")
