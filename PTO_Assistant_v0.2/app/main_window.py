@@ -1071,6 +1071,27 @@ class MainWindow(QMainWindow):
             source_id = choose_source("Исходный файл КС-2")
             if source_id is None:
                 return
+            source_row = next((row for row in documents if row["id"] == source_id), None)
+            if source_row is None:
+                QMessageBox.warning(
+                    dlg, "Исходный файл КС-2",
+                    "Выбранный документ больше не найден в карточке объекта."
+                )
+                return
+            confirmed = QMessageBox.question(
+                dlg, "Проверка источника КС-2",
+                f"За месячным отчётом будет закреплён документ:\n"
+                f"{source_row['original_name']} (ID {source_id})\n"
+                f"Категория: {source_row['category']}\n\n"
+                "Проверь, что это именно тот КС-2, по которому закрываются объёмы. "
+                "Если документ сканированный и OCR не сможет извлечь строки, его всё равно "
+                "можно использовать для ручного ввода после проверки инженером. "
+                "Все строки этого отчёта должны ссылаться именно на выбранный файл.\n\n"
+                "Закрепить этот документ за отчётом?",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+            )
+            if confirmed != QMessageBox.Yes:
+                return
             try:
                 quantity_register.create_monthly_report(contract_id, period, number, source_id)
                 refresh()
