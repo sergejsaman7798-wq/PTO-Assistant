@@ -230,7 +230,7 @@ class DocumentProcessingTests(unittest.TestCase):
 
     def test_stored_document_extraction_preserves_source_locator(self):
         path = self.docs_dir / "проверенный-источник.txt"
-        path.write_text("Первая строка\\nСтрока КС-2", encoding="utf-8")
+        path.write_text("Первая строка\nСтрока КС-2", encoding="utf-8")
         document_id = self._add_document(path)
 
         segments = document_processing.extract_stored_document(document_id)
