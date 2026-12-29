@@ -198,7 +198,7 @@ class KS2ParserTests(unittest.TestCase):
     def test_duplicate_identical_source_segment_is_returned_once(self):
         line = "1.1 | Бетонная подготовка | м3 | 8"
         rows = ks2_parser.parse_ks2_segments(
-            [{"locator": "лист 1, строка 8", "text": line + "\\n" + line}],
+            [{"locator": "лист 1, строка 8", "text": line + "\n" + line}],
             56
         )
         self.assertEqual(len(rows), 1)
