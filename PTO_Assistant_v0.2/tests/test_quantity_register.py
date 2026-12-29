@@ -253,6 +253,46 @@ class QuantityRegisterTests(unittest.TestCase):
             )
 
 
+    def test_batch_import_rolls_back_every_line_when_one_line_is_invalid(self):
+        report = qr.create_monthly_report(
+            self.contract_id, "2026-04", "КС-2-ATOMIC-INVALID", self.ks2_doc_1
+        )
+        lines = [
+            {
+                "contract_item_id": self.item_id, "quantity": "10",
+                "source_document_id": self.ks2_doc_1,
+                "source_locator": "таблица 1, строка 10",
+                "evidence": "Первая корректная строка — 10 м3",
+                "source_unit": "м3",
+            },
+            {
+                "contract_item_id": self.item_id, "quantity": "5",
+                "source_document_id": self.ks2_doc_1,
+                "source_locator": "таблица 1, строка 11",
+                "evidence": "Вторая строка с неверной единицей — 5 т",
+                "source_unit": "т",
+            },
+        ]
+        with self.assertRaisesRegex(qr.QuantityRegisterError, "Единица измерения"):
+            qr.add_monthly_lines(report, lines)
+        self.assertEqual(qr.list_monthly_lines(report), [])
+
+    def test_batch_import_rolls_back_duplicate_source_inside_batch(self):
+        report = qr.create_monthly_report(
+            self.contract_id, "2026-04", "КС-2-ATOMIC-DUP", self.ks2_doc_1
+        )
+        shared = {
+            "contract_item_id": self.item_id, "quantity": "10",
+            "source_document_id": self.ks2_doc_1,
+            "source_locator": "таблица 1, строка 12",
+            "evidence": "Одна исходная строка — 10 м3",
+            "source_unit": "м3",
+        }
+        with self.assertRaisesRegex(qr.DuplicateQuantityLineError, "уже учтена"):
+            qr.add_monthly_lines(report, [shared, shared])
+        self.assertEqual(qr.list_monthly_lines(report), [])
+
+
 
 if __name__ == "__main__":
     unittest.main()
