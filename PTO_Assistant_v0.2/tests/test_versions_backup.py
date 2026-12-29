@@ -10,6 +10,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from app import backup, database as db, document_storage
+from app import quantity_register as qr, correspondence_register as cr
 
 
 class VersionAndBackupTests(unittest.TestCase):
