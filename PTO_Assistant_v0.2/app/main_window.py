@@ -668,23 +668,34 @@ class MainWindow(QMainWindow):
             if record_id is None:
                 QMessageBox.information(dlg, "Статус", "Сначала выбери запись.")
                 return
-            options = [
-                "Черновик", "Отправлено", "Ожидает ответа", "Согласовано",
-                "Согласовано с условиями", "Отклонено", "Отозвано",
-            ]
-            label, ok = QInputDialog.getItem(dlg, "Статус согласования", "Новый статус:", options, 0, False)
-            if not ok:
+            records = correspondence_register.list_correspondence(self.current_project_id)
+            record = next((x for x in records if x["id"] == record_id), None)
+            if record is None:
+                QMessageBox.warning(dlg, "Статус", "Запись не найдена в текущем объекте.")
                 return
-            status_value = {
+            status_values = {
                 "Черновик": "draft", "Отправлено": "sent",
                 "Ожидает ответа": "awaiting_response", "Согласовано": "approved",
                 "Согласовано с условиями": "approved_with_conditions",
                 "Отклонено": "rejected", "Отозвано": "withdrawn",
-            }[label]
+            }
+            allowed = correspondence_register.STATUS_TRANSITIONS.get(record["status"], set())
+            options = [label for label, value in status_values.items() if value in allowed]
+            if not options:
+                QMessageBox.information(
+                    dlg, "Статус согласования",
+                    "Для этой записи больше нет допустимых переходов. "
+                    "Завершённое решение нельзя переоткрыть; для нового решения создай отдельную запись."
+                )
+                return
+            label, ok = QInputDialog.getItem(
+                dlg, "Статус согласования", "Допустимый следующий статус:", options, 0, False
+            )
+            if not ok:
+                return
+            status_value = status_values[label]
             deadline = None
             approved_material = None
-            records = correspondence_register.list_correspondence(self.current_project_id)
-            record = next((x for x in records if x["id"] == record_id), None)
             if record and record["kind"] == "extension" and status_value in ("approved", "approved_with_conditions"):
                 deadline, ok = QInputDialog.getText(
                     dlg, "Подтверждённый срок", "Согласованная дата (ГГГГ-ММ-ДД):"
