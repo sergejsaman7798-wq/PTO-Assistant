@@ -122,6 +122,29 @@ class CorrespondenceRegisterTests(unittest.TestCase):
         with self.assertRaisesRegex(cr.CorrespondenceError, "не относится"):
             cr.add_entry(record_id, "outgoing", "Письмо", document_id=foreign_doc)
 
+    def test_approval_requires_nonempty_recorded_basis(self):
+        approved_id = cr.create_correspondence(
+            self.project_id, "other", "Решение без основания"
+        )
+        with self.assertRaisesRegex(cr.CorrespondenceError, "основание"):
+            cr.set_status(approved_id, "approved", "   ")
+        self.assertEqual(
+            cr.get_correspondence(approved_id)["record"]["status"], "draft"
+        )
+
+        conditional_id = cr.create_correspondence(
+            self.project_id, "other", "Условное согласование"
+        )
+        with self.assertRaisesRegex(cr.CorrespondenceError, "основание"):
+            cr.set_status(conditional_id, "approved_with_conditions", "")
+        self.assertEqual(
+            cr.get_correspondence(conditional_id)["record"]["status"], "draft"
+        )
+
+        cr.set_status(approved_id, "approved", "Входящее письмо № 17 от 2026-12-28")
+        history = cr.get_correspondence(approved_id)["history"]
+        self.assertEqual(history[0]["note"], "Входящее письмо № 17 от 2026-12-28")
+
     def test_terminal_status_cannot_be_reopened(self):
         record_id = cr.create_correspondence(self.project_id, "other", "Запрос")
         cr.set_status(record_id, "rejected", "Отказ")
