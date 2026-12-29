@@ -380,7 +380,7 @@ class QuantityRegisterTests(unittest.TestCase):
 
         contract_candidates = contract_parser.parse_contract_segments([{
             "locator": "страница 4, таблица 2, строка 7",
-            "text": "Шифр позиции | Наименование работ | Ед. изм. | Количество по договору\\n"
+            "text": "Шифр позиции | Наименование работ | Ед. изм. | Количество по договору\n"
                     "2.4.1 | Устройство бетонной подготовки | м3 | 100",
         }], self.contract_doc)
         self.assertEqual(len(contract_candidates), 1)
@@ -401,7 +401,7 @@ class QuantityRegisterTests(unittest.TestCase):
         def import_and_review_ks2(report_id, source_id, period_quantity, locator):
             candidates = ks2_parser.parse_ks2_segments([{
                 "locator": locator,
-                "text": "Шифр позиции | Наименование работ | Ед. изм. | Количество\\n"
+                "text": "Шифр позиции | Наименование работ | Ед. изм. | Количество\n"
                         f"2.4.1 | Устройство бетонной подготовки | м3 | {period_quantity}",
             }], source_id, [contract_item])
             self.assertEqual(len(candidates), 1)
