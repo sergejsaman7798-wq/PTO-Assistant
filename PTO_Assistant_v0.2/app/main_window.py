@@ -1109,7 +1109,7 @@ class MainWindow(QMainWindow):
                 return
             confirm = QMessageBox.question(
                 dlg, "Источник месячного объёма",
-                f"Строка будет записана из документа, закреплённого за отчётом:\\n{source_row['original_name']} (ID {source_id})\\n\\nПродолжить?",
+                f"Строка будет записана из документа, закреплённого за отчётом:\n{source_row['original_name']} (ID {source_id})\n\nПродолжить?",
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes,
             )
             if confirm != QMessageBox.Yes:
@@ -1145,7 +1145,7 @@ class MainWindow(QMainWindow):
                 return
             confirm = QMessageBox.question(
                 dlg, "Источник импорта КС-2",
-                f"Для выбранного отчёта будет разобран закреплённый документ:\\n{source_row['original_name']} (ID {source_id})\\n\\nПродолжить?",
+                f"Для выбранного отчёта будет разобран закреплённый документ:\n{source_row['original_name']} (ID {source_id})\n\nПродолжить?",
                 QMessageBox.Yes | QMessageBox.No, QMessageBox.Yes,
             )
             if confirm != QMessageBox.Yes:
