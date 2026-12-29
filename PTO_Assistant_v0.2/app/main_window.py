@@ -697,8 +697,21 @@ class MainWindow(QMainWindow):
                 )
                 if not ok:
                     return
-            note, ok = QInputDialog.getMultiLineText(dlg, "Основание решения", "Комментарий / ссылка на ответ:")
+            basis_prompt = (
+                "Основание решения: укажи номер и дату входящего ответа / документа "
+                "либо опиши внутреннее подтверждение. Для окончательного согласования "
+                "пустое основание не допускается."
+                if status_value in ("approved", "approved_with_conditions")
+                else "Комментарий / основание изменения статуса:"
+            )
+            note, ok = QInputDialog.getMultiLineText(dlg, "Основание решения", basis_prompt)
             if not ok:
+                return
+            if status_value in ("approved", "approved_with_conditions") and not note.strip():
+                QMessageBox.warning(
+                    dlg, "Не указано основание",
+                    "Для согласования необходимо указать документальное или внутреннее основание."
+                )
                 return
             try:
                 correspondence_register.set_status(
