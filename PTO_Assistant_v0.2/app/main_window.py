@@ -616,6 +616,15 @@ class MainWindow(QMainWindow):
                 lines = [
                     f"Тема: {record['title']}",
                     f"Статус: {status_labels.get(record['status'], record['status'])}",
+                    f"Вид согласования: {kind_labels.get(record['kind'], record['kind'])}",
+                    f"Договор: {record['contract_number'] or 'не привязан'}",
+                    f"Позиция: {(str(record['item_code']) + ' — ' + str(record['item_description'])) if record['item_code'] else 'не привязана'}",
+                    f"Причина / обоснование: {record['reason'] or 'не указано'}",
+                    f"Запрашиваемый срок: {record['requested_deadline'] or 'не указан'}",
+                    f"Согласованный срок: {record['approved_deadline'] or 'не подтверждён'}",
+                    f"Материал по РД: {record['original_material'] or 'не указан'}",
+                    f"Предлагаемый материал: {record['proposed_material'] or 'не указан'}",
+                    f"Фактически согласованный материал: {record['approved_material'] or 'не подтверждён'}",
                     "",
                     "ПЕРЕПИСКА И ДОКУМЕНТЫ",
                 ]
