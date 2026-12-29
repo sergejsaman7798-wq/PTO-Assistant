@@ -1,11 +1,14 @@
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from app import ks2_duplicate_detector
+from app.document_processing import DocumentProcessingError
 
 
 class KS2DuplicateDetectorTests(unittest.TestCase):
@@ -61,6 +64,33 @@ class KS2DuplicateDetectorTests(unittest.TestCase):
                 ordinary, "КС-2_скан.pdf"
             )
         )
+
+    def test_logical_duplicate_check_ignores_modified_stored_document(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            source = Path(temp_dir) / "incoming.pdf"
+            source.write_bytes(b"incoming file")
+            stored = Path(temp_dir) / "stored.pdf"
+            stored.write_bytes(b"stored file")
+            row = {
+                "id": 42,
+                "stored_path": str(stored),
+                "original_name": "КС-2.pdf",
+            }
+            segments = [{"locator": "страница 1", "text": self.text}]
+            with (
+                patch.object(ks2_duplicate_detector.document_processing,
+                             "supports_text_extraction", return_value=True),
+                patch.object(ks2_duplicate_detector.document_processing,
+                             "extract_document", return_value=segments),
+                patch.object(ks2_duplicate_detector.document_processing,
+                             "extract_stored_document",
+                             side_effect=DocumentProcessingError("checksum mismatch")) as verify,
+                patch.object(ks2_duplicate_detector.db, "list_documents",
+                             return_value=[row]),
+            ):
+                matches = ks2_duplicate_detector.find_logical_duplicates(1, source)
+            self.assertEqual(matches, [])
+            verify.assert_called_once_with(42)
 
     def test_short_document_is_not_fingerprinted(self):
         self.assertIsNone(
