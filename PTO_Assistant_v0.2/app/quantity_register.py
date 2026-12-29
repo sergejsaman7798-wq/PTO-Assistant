@@ -198,82 +198,101 @@ def create_monthly_report(contract_id, period, report_number, source_document_id
         return cur.lastrowid
 
 
-def add_monthly_line(report_id, contract_item_id, quantity, source_document_id,
-                     source_locator, evidence, source_unit):
-    ensure_schema()
+def _add_monthly_line_in_connection(con, report_id, contract_item_id, quantity,
+                                   source_document_id, source_locator, evidence, source_unit):
     amount = _quantity(quantity, "Месячный объём")
     locator = _required(source_locator, "Место в КС-2 / исходном документе")
     proof = _required(evidence, "Фрагмент-основание")
     source_measure = _required(source_unit, "Единица измерения КС-2")
-    with db.connect() as con:
-        report = con.execute(
-            """SELECT r.status, r.source_document_id, c.project_id
-               FROM quantity_monthly_reports r
-               JOIN quantity_contracts c ON c.id=r.contract_id
-               WHERE r.id=?""",
-            (report_id,),
-        ).fetchone()
-        if report is None:
-            raise QuantityRegisterError("Месячный отчёт не найден.")
-        if report["status"] != "draft":
-            raise QuantityRegisterError("Изменять можно только черновик месячного отчёта.")
-        item = con.execute(
-            "SELECT contract_id, unit FROM quantity_contract_items WHERE id=?",
-            (contract_item_id,),
-        ).fetchone()
-        if item is None:
-            raise QuantityRegisterError("Позиция договора не найдена.")
-        report_contract = con.execute(
-            "SELECT contract_id FROM quantity_monthly_reports WHERE id=?", (report_id,)
-        ).fetchone()["contract_id"]
-        if item["contract_id"] != report_contract:
-            raise QuantityRegisterError(
-                "Нельзя привязать объём к позиции другого договора."
-            )
-        source_unit_key = " ".join(source_measure.casefold().split())
-        contract_unit_key = " ".join(str(item["unit"]).strip().casefold().split())
-        if source_unit_key != contract_unit_key:
-            raise QuantityRegisterError(
-                "Единица измерения КС-2 не совпадает с единицей договорной позиции. "
-                "Проверь позицию и единицу вручную; автоматическое преобразование запрещено."
-            )
-        if source_document_id != report["source_document_id"]:
-            raise QuantityRegisterError(
-                "Источник строки не совпадает с документом, указанным в месячном отчёте."
-            )
-        _document_belongs_to_project(
-            con, source_document_id, report["project_id"], "Источник месячного объёма"
+    report = con.execute(
+        """SELECT r.status, r.source_document_id, r.contract_id, c.project_id
+           FROM quantity_monthly_reports r
+           JOIN quantity_contracts c ON c.id=r.contract_id
+           WHERE r.id=?""",
+        (report_id,),
+    ).fetchone()
+    if report is None:
+        raise QuantityRegisterError("Месячный отчёт не найден.")
+    if report["status"] != "draft":
+        raise QuantityRegisterError("Изменять можно только черновик месячного отчёта.")
+    item = con.execute(
+        "SELECT contract_id, unit FROM quantity_contract_items WHERE id=?",
+        (contract_item_id,),
+    ).fetchone()
+    if item is None:
+        raise QuantityRegisterError("Позиция договора не найдена.")
+    if item["contract_id"] != report["contract_id"]:
+        raise QuantityRegisterError(
+            "Нельзя привязать объём к позиции другого договора."
         )
-        # Проверяем весь договор, а не только текущий отчёт: одна строка
-        # исходной КС-2 не должна закрываться повторно в другом месяце.
-        duplicate = con.execute(
-            """SELECT l.id
-               FROM quantity_monthly_lines l
-               JOIN quantity_monthly_reports r ON r.id=l.report_id
-               WHERE r.contract_id=? AND l.source_document_id=?
-                 AND l.source_locator=?
-                 AND r.status IN ('draft', 'approved')""",
-            (report_contract, source_document_id, locator),
-        ).fetchone()
-        if duplicate is not None:
-            raise DuplicateQuantityLineError(
-                "Эта позиция из этого места исходного документа уже учтена по договору."
-            )
-        try:
-            cur = con.execute(
-                """INSERT INTO quantity_monthly_lines
-                   (report_id,contract_item_id,quantity,source_document_id,
-                    source_locator,evidence,created_at)
-                   VALUES(?,?,?,?,?,?,?)""",
-                (report_id, contract_item_id, amount, source_document_id,
-                 locator, proof, _now()),
-            )
-        except sqlite3.IntegrityError as exc:
-            raise DuplicateQuantityLineError(
-                "Эта позиция из этого же места исходного документа уже добавлена в отчёт."
-            ) from exc
-        return cur.lastrowid
+    source_unit_key = " ".join(source_measure.casefold().split())
+    contract_unit_key = " ".join(str(item["unit"]).strip().casefold().split())
+    if source_unit_key != contract_unit_key:
+        raise QuantityRegisterError(
+            "Единица измерения КС-2 не совпадает с единицей договорной позиции. "
+            "Проверь позицию и единицу вручную; автоматическое преобразование запрещено."
+        )
+    if source_document_id != report["source_document_id"]:
+        raise QuantityRegisterError(
+            "Источник строки не совпадает с документом, указанным в месячном отчёте."
+        )
+    _document_belongs_to_project(
+        con, source_document_id, report["project_id"], "Источник месячного объёма"
+    )
+    duplicate = con.execute(
+        """SELECT l.id
+           FROM quantity_monthly_lines l
+           JOIN quantity_monthly_reports r ON r.id=l.report_id
+           WHERE r.contract_id=? AND l.source_document_id=?
+             AND l.source_locator=?
+             AND r.status IN ('draft', 'approved')""",
+        (report["contract_id"], source_document_id, locator),
+    ).fetchone()
+    if duplicate is not None:
+        raise DuplicateQuantityLineError(
+            "Эта позиция из этого места исходного документа уже учтена по договору."
+        )
+    try:
+        cur = con.execute(
+            """INSERT INTO quantity_monthly_lines
+               (report_id,contract_item_id,quantity,source_document_id,
+                source_locator,evidence,created_at)
+               VALUES(?,?,?,?,?,?,?)""",
+            (report_id, contract_item_id, amount, source_document_id,
+             locator, proof, _now()),
+        )
+    except sqlite3.IntegrityError as exc:
+        raise DuplicateQuantityLineError(
+            "Эта позиция из этого же места исходного документа уже добавлена в отчёт."
+        ) from exc
+    return cur.lastrowid
 
+
+def add_monthly_line(report_id, contract_item_id, quantity, source_document_id,
+                     source_locator, evidence, source_unit):
+    ensure_schema()
+    with db.connect() as con:
+        return _add_monthly_line_in_connection(
+            con, report_id, contract_item_id, quantity, source_document_id,
+            source_locator, evidence, source_unit,
+        )
+
+
+def add_monthly_lines(report_id, lines):
+    """Добавляет пакет строк одной транзакцией: ошибка отменяет весь пакет."""
+    ensure_schema()
+    batch = list(lines or [])
+    if not batch:
+        raise QuantityRegisterError("Не выбраны строки для импорта.")
+    inserted = []
+    with db.connect() as con:
+        for line in batch:
+            inserted.append(_add_monthly_line_in_connection(
+                con, report_id, line["contract_item_id"], line["quantity"],
+                line["source_document_id"], line["source_locator"],
+                line["evidence"], line["source_unit"],
+            ))
+    return inserted
 
 def approve_monthly_report(report_id):
     """Подтверждает отчёт; в накопительный итог попадут его строки целиком."""
