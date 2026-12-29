@@ -375,5 +375,79 @@ class QuantityRegisterTests(unittest.TestCase):
 
 
 
+    def test_end_to_end_contract_import_ks2_monthly_and_cumulative_register(self):
+        from app import contract_parser, ks2_parser
+
+        contract_candidates = contract_parser.parse_contract_segments([{
+            "locator": "страница 4, таблица 2, строка 7",
+            "text": "Шифр позиции | Наименование работ | Ед. изм. | Количество по договору\\n"
+                    "2.4.1 | Устройство бетонной подготовки | м3 | 100",
+        }], self.contract_doc)
+        self.assertEqual(len(contract_candidates), 1)
+        self.assertTrue(contract_candidates[0]["review_required"])
+
+        # Simulate the engineer selecting and confirming the reviewed contract row.
+        qr.add_contract_items(self.contract_id, [{
+            "item_code": contract_candidates[0]["item_code"],
+            "description": contract_candidates[0]["description"],
+            "unit": contract_candidates[0]["unit"],
+            "contract_quantity": contract_candidates[0]["quantity"],
+            "source_document_id": contract_candidates[0]["source_document_id"],
+            "source_locator": contract_candidates[0]["source_locator"],
+            "evidence": contract_candidates[0]["evidence"],
+        }])
+        contract_item = qr.get_contract_register(self.contract_id)["items"][0]
+
+        def import_and_review_ks2(report_id, source_id, period_quantity, locator):
+            candidates = ks2_parser.parse_ks2_segments([{
+                "locator": locator,
+                "text": "Шифр позиции | Наименование работ | Ед. изм. | Количество\\n"
+                        f"2.4.1 | Устройство бетонной подготовки | м3 | {period_quantity}",
+            }], source_id, [contract_item])
+            self.assertEqual(len(candidates), 1)
+            self.assertEqual(candidates[0]["suggested_item_id"], contract_item["item_id"])
+            self.assertTrue(candidates[0]["review_required"])
+
+            # The UI requires an explicit engineer selection; the test models that decision.
+            qr.add_monthly_lines(report_id, [{
+                "contract_item_id": contract_item["item_id"],
+                "quantity": candidates[0]["quantity"],
+                "source_document_id": source_id,
+                "source_locator": candidates[0]["source_locator"],
+                "evidence": candidates[0]["evidence"],
+                "source_unit": candidates[0]["unit"],
+            }])
+
+        january = qr.create_monthly_report(
+            self.contract_id, "2026-01", "КС-2-ИНТЕГРАЦИЯ-01", self.ks2_doc_1
+        )
+        import_and_review_ks2(
+            january, self.ks2_doc_1, "30", "лист КС-2, таблица 1, строка 3"
+        )
+        qr.approve_monthly_report(january)
+
+        february = qr.create_monthly_report(
+            self.contract_id, "2026-02", "КС-2-ИНТЕГРАЦИЯ-02", self.ks2_doc_2
+        )
+        import_and_review_ks2(
+            february, self.ks2_doc_2, "20", "лист КС-2, таблица 1, строка 3"
+        )
+
+        draft_register = qr.get_contract_register(self.contract_id)
+        draft_item = draft_register["items"][0]
+        self.assertEqual(draft_item["contract_quantity"], "100")
+        self.assertEqual(draft_item["approved_quantity"], "30")
+        self.assertEqual(draft_item["draft_quantity"], "20")
+        self.assertEqual(draft_item["remaining_quantity"], "70")
+        self.assertEqual([r["status"] for r in draft_register["reports"]], ["approved", "draft"])
+
+        qr.approve_monthly_report(february)
+        final_item = qr.get_contract_register(self.contract_id)["items"][0]
+        self.assertEqual(final_item["approved_quantity"], "50")
+        self.assertEqual(final_item["draft_quantity"], "0")
+        self.assertEqual(final_item["remaining_quantity"], "50")
+        self.assertFalse(final_item["over_contract"])
+
+
 if __name__ == "__main__":
     unittest.main()
