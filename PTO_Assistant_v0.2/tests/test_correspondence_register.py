@@ -212,6 +212,35 @@ class CorrespondenceRegisterTests(unittest.TestCase):
                 self.project_id, "extension", "Продление", requested_deadline="31.01.2027"
             )
 
+    def test_project_deletion_cascades_register_records_without_orphans(self):
+        record_id = cr.create_correspondence(
+            self.project_id, "extension", "Продление для проверки удаления",
+            contract_id=self.contract_id, contract_item_id=self.item_id,
+            requested_deadline="2027-04-01",
+        )
+        cr.add_entry(
+            record_id, "outgoing", "Запрос направлен",
+            self.outgoing_doc, "исх. 44", "2026-12-29", "Подрядчик", "Заказчик",
+        )
+        cr.set_status(record_id, "sent", "Письмо отправлено")
+
+        db.delete_project(self.project_id)
+
+        with db.connect() as con:
+            for table in (
+                "project_correspondence",
+                "correspondence_entries",
+                "correspondence_status_history",
+                "quantity_contracts",
+                "quantity_contract_items",
+                "documents",
+            ):
+                count = con.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+                self.assertEqual(count, 0, table)
+            violations = con.execute("PRAGMA foreign_key_check").fetchall()
+            self.assertEqual(violations, [])
+
+
     def test_list_is_scoped_to_project(self):
         cr.create_correspondence(self.project_id, "other", "Письмо 1")
         other_project = db.add_project("Другой объект")
