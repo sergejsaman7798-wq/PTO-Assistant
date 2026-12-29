@@ -63,7 +63,9 @@ def find_logical_duplicates(project_id, source_path):
         if not stored.is_file() or not document_processing.supports_text_extraction(stored):
             continue
         try:
-            segments = document_processing.extract_document(stored)
+            # Stored content is trusted only after its checksum and size have
+            # been verified against the document record.
+            segments = document_processing.extract_stored_document(row["id"])
         except Exception:
             continue
         existing_fingerprint = fingerprint_ks2_segments(
