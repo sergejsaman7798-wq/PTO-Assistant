@@ -316,8 +316,8 @@ def extract_document(path):
 
 
 
-def extract_stored_document(document_id):
-    """Извлекает документ из хранилища только после проверки его целостности."""
+def verify_stored_document(document_id):
+    """Проверяет наличие и неизменность файла в хранилище без извлечения текста."""
     with db.connect() as con:
         row = con.execute(
             "SELECT id, stored_path, original_name, sha256, file_size "
@@ -330,21 +330,27 @@ def extract_stored_document(document_id):
     stored_file = Path(row["stored_path"])
     if not stored_file.is_file():
         raise DocumentProcessingError(
-            f"Сохранённый файл «{row['original_name']}» не найден. Разбор не выполнен."
+            f"Сохранённый файл «{row['original_name']}» не найден. Проверка не выполнена."
         )
     if row["sha256"]:
         actual_hash = document_storage.calculate_sha256(stored_file)
         if actual_hash.lower() != str(row["sha256"]).lower():
             raise DocumentProcessingError(
                 f"Контрольная сумма файла «{row['original_name']}» не совпадает с базой данных. "
-                "Файл мог быть изменён или повреждён. Разбор не выполнен."
+                "Файл мог быть изменён или повреждён. Проверка не выполнена."
             )
     if (row["file_size"] is not None
             and stored_file.stat().st_size != row["file_size"]):
         raise DocumentProcessingError(
             f"Размер файла «{row['original_name']}» не совпадает с базой данных. "
-            "Разбор не выполнен."
+            "Проверка не выполнена."
         )
+    return stored_file
+
+
+def extract_stored_document(document_id):
+    """Извлекает документ из хранилища только после проверки его целостности."""
+    stored_file = verify_stored_document(document_id)
     return extract_document(stored_file)
 
 

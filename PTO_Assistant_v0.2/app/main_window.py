@@ -1221,6 +1221,14 @@ class MainWindow(QMainWindow):
             if source_row is None:
                 QMessageBox.warning(dlg, "Строка объёма", "Закреплённый за отчётом документ КС-2 не найден в карточке объекта.")
                 return
+            try:
+                document_processing.verify_stored_document(source_id)
+            except document_processing.DocumentProcessingError as exc:
+                QMessageBox.warning(
+                    dlg, "Источник КС-2 не прошёл проверку",
+                    f"Ручной объём не добавлен. Не удалось подтвердить целостность исходного файла:\\n{exc}",
+                )
+                return
             confirm = QMessageBox.question(
                 dlg, "Источник месячного объёма",
                 f"Строка будет записана из документа, закреплённого за отчётом:\n{source_row['original_name']} (ID {source_id})\n\nПродолжить?",

@@ -200,6 +200,51 @@ class DocumentProcessingTests(unittest.TestCase):
             document_processing.extract_document(path)
 
 
+    def test_verify_stored_document_rejects_modified_file(self):
+        import hashlib
+        path = self.docs_dir / "ручной-источник-изменён.txt"
+        path.write_text("Исходный документ", encoding="utf-8")
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        document_id = db.add_document(
+            self.project_id, path.name, path,
+            sha256=digest, file_size=path.stat().st_size,
+            file_extension=path.suffix,
+        )
+        path.write_text("Изменённый документ", encoding="utf-8")
+
+        with self.assertRaisesRegex(
+            document_processing.DocumentProcessingError, "Контрольная сумма"
+        ):
+            document_processing.verify_stored_document(document_id)
+
+    def test_verify_stored_document_rejects_missing_file(self):
+        path = self.docs_dir / "ручной-источник-отсутствует.txt"
+        path.write_text("Исходный документ", encoding="utf-8")
+        document_id = self._add_document(path)
+        path.unlink()
+
+        with self.assertRaisesRegex(
+            document_processing.DocumentProcessingError, "не найден"
+        ):
+            document_processing.verify_stored_document(document_id)
+
+    def test_verify_stored_document_accepts_intact_unsupported_format(self):
+        import hashlib
+        path = self.docs_dir / "чертёж.dwg"
+        path.write_bytes(b"valid stored drawing bytes")
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        document_id = db.add_document(
+            self.project_id, path.name, path,
+            sha256=digest, file_size=path.stat().st_size,
+            file_extension=path.suffix,
+        )
+
+        verified_path = document_processing.verify_stored_document(document_id)
+
+        self.assertEqual(verified_path, path)
+        self.assertTrue(verified_path.is_file())
+        self.assertFalse(document_processing.supports_text_extraction(verified_path))
+
     def test_stored_document_extraction_rejects_modified_file(self):
         import hashlib
         path = self.docs_dir / "изменённый-источник.txt"
