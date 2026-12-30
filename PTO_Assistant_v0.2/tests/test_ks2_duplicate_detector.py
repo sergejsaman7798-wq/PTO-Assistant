@@ -1,3 +1,4 @@
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -134,11 +135,16 @@ class KS2DuplicateDetectorTests(unittest.TestCase):
             source.write_bytes(b"incoming file")
             stored = Path(temp_dir) / "legacy.bin"
             stored.write_bytes(b"opaque stored attachment")
-            row = {
-                "id": 44,
-                "stored_path": str(stored),
-                "original_name": "legacy_attachment.bin",
-            }
+            with sqlite3.connect(":memory:") as connection:
+                connection.row_factory = sqlite3.Row
+                connection.execute(
+                    "CREATE TABLE documents (id INTEGER, stored_path TEXT, original_name TEXT)"
+                )
+                connection.execute(
+                    "INSERT INTO documents VALUES (?, ?, ?)",
+                    (44, str(stored), "legacy_attachment.bin"),
+                )
+                row = connection.execute("SELECT * FROM documents").fetchone()
             segments = [{"locator": "страница 1", "text": self.text}]
 
             def supports(path):
