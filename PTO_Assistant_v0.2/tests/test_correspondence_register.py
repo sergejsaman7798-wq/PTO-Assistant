@@ -46,7 +46,7 @@ class CorrespondenceRegisterTests(unittest.TestCase):
                 requested_deadline="２０２７-０２-１５",
             )
         record_id = cr.create_correspondence(
-            self.project_id, "extension", "Проверка даты письма"
+            self.project_id, "other", "Проверка даты письма"
         )
         with self.assertRaisesRegex(cr.CorrespondenceError, "формат ГГГГ-ММ-ДД"):
             cr.add_entry(
