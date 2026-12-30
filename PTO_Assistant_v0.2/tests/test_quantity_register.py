@@ -40,6 +40,40 @@ class QuantityRegisterTests(unittest.TestCase):
             self.project_id, name, db.FILES_DIR / name, category="Исходный документ"
         )
 
+    def test_large_decimal_quantities_are_not_rounded_in_cumulative_register(self):
+        large_contract_quantity = "100000000000000000000000000000000000000"
+        item_id = qr.add_contract_item(
+            self.contract_id, "1.2", "Позиция с высокой точностью",
+            "м3", large_contract_quantity, self.contract_doc,
+            "таблица 2, строка 5", "Большой договорный объём",
+        )
+        first = qr.create_monthly_report(
+            self.contract_id, "2026-03", "КС-2-PRECISION-1", self.ks2_doc_1
+        )
+        qr.add_monthly_line(
+            first, item_id, "12345678901234567890123456789",
+            self.ks2_doc_1, "таблица 1, строка 30", "Первая часть объёма",
+            source_unit="м3",
+        )
+        qr.approve_monthly_report(first)
+        second = qr.create_monthly_report(
+            self.contract_id, "2026-04", "КС-2-PRECISION-2", self.ks2_doc_2
+        )
+        qr.add_monthly_line(
+            second, item_id, "0.1", self.ks2_doc_2,
+            "таблица 1, строка 31", "Вторая часть объёма",
+            source_unit="м3",
+        )
+        qr.approve_monthly_report(second)
+
+        item = next(
+            row for row in qr.get_contract_register(self.contract_id)["items"]
+            if row["item_id"] == item_id
+        )
+        self.assertEqual(item["contract_quantity"], large_contract_quantity)
+        self.assertEqual(item["approved_quantity"], "12345678901234567890123456789.1")
+        self.assertEqual(item["remaining_quantity"], "87654321098765432109876543210.9")
+
     def test_only_approved_reports_count_in_cumulative_quantity(self):
         jan = qr.create_monthly_report(
             self.contract_id, "2026-01", "КС-2-01", self.ks2_doc_1
