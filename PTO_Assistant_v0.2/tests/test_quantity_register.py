@@ -437,7 +437,10 @@ class QuantityRegisterTests(unittest.TestCase):
         )
 
         draft_register = qr.get_contract_register(self.contract_id)
-        draft_item = draft_register["items"][0]
+        draft_item = next(
+            item for item in draft_register["items"]
+            if item["item_code"] == contract_candidates[0]["item_code"]
+        )
         self.assertEqual(draft_item["contract_quantity"], "100")
         self.assertEqual(draft_item["approved_quantity"], "30")
         self.assertEqual(draft_item["draft_quantity"], "20")
@@ -445,7 +448,11 @@ class QuantityRegisterTests(unittest.TestCase):
         self.assertEqual([r["status"] for r in draft_register["reports"]], ["approved", "draft"])
 
         qr.approve_monthly_report(february)
-        final_item = qr.get_contract_register(self.contract_id)["items"][0]
+        final_register = qr.get_contract_register(self.contract_id)
+        final_item = next(
+            item for item in final_register["items"]
+            if item["item_code"] == contract_candidates[0]["item_code"]
+        )
         self.assertEqual(final_item["approved_quantity"], "50")
         self.assertEqual(final_item["draft_quantity"], "0")
         self.assertEqual(final_item["remaining_quantity"], "50")
