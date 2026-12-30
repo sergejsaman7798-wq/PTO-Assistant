@@ -407,7 +407,7 @@ def approve_monthly_report(report_id):
         raise QuantityRegisterError(
             "Нельзя утвердить отчёт: исходный файл КС-2 не прошёл проверку "
             "целостности. Исправь или восстанови исходный документ и повтори "
-            "проверку.\\n" + str(exc)
+            "проверку.\n" + str(exc)
         ) from exc
 
     # Recheck state after the filesystem operation so a concurrent UI action
