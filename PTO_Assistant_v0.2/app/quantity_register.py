@@ -6,6 +6,7 @@
 """
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
+import unicodedata
 import re
 import sqlite3
 
@@ -252,8 +253,8 @@ def _add_monthly_line_in_connection(con, report_id, contract_item_id, quantity,
         raise QuantityRegisterError(
             "Нельзя привязать объём к позиции другого договора."
         )
-    source_unit_key = " ".join(source_measure.casefold().split())
-    contract_unit_key = " ".join(str(item["unit"]).strip().casefold().split())
+    source_unit_key = " ".join(unicodedata.normalize("NFKC", source_measure).casefold().split())
+    contract_unit_key = " ".join(unicodedata.normalize("NFKC", str(item["unit"])).casefold().split())
     if source_unit_key != contract_unit_key:
         raise QuantityRegisterError(
             "Единица измерения КС-2 не совпадает с единицей договорной позиции. "
