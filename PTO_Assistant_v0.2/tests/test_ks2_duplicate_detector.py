@@ -128,6 +128,38 @@ class KS2DuplicateDetectorTests(unittest.TestCase):
                 ):
                     ks2_duplicate_detector.find_logical_duplicates(1, source)
 
+    def test_logical_duplicate_check_fails_for_unsupported_stored_document(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            source = Path(temp_dir) / "incoming.pdf"
+            source.write_bytes(b"incoming file")
+            stored = Path(temp_dir) / "legacy.bin"
+            stored.write_bytes(b"opaque stored attachment")
+            row = {
+                "id": 44,
+                "stored_path": str(stored),
+                "original_name": "legacy_attachment.bin",
+            }
+            segments = [{"locator": "страница 1", "text": self.text}]
+
+            def supports(path):
+                return Path(path).suffix.lower() == ".pdf"
+
+            with (
+                patch.object(ks2_duplicate_detector.document_processing,
+                             "supports_text_extraction", side_effect=supports),
+                patch.object(ks2_duplicate_detector.document_processing,
+                             "extract_document", return_value=segments),
+                patch.object(ks2_duplicate_detector.document_processing,
+                             "extract_stored_document") as verify,
+                patch.object(ks2_duplicate_detector.db, "list_documents",
+                             return_value=[row]),
+            ):
+                with self.assertRaisesRegex(
+                    DocumentProcessingError, "ID 44.*не поддерживает извлечение текста"
+                ):
+                    ks2_duplicate_detector.find_logical_duplicates(1, source)
+            verify.assert_not_called()
+
     def test_logical_duplicate_check_fails_when_source_cannot_be_read(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             source = Path(temp_dir) / "incoming.pdf"

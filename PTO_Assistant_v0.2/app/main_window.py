@@ -1973,9 +1973,22 @@ class MainWindow(QMainWindow):
                 # duplicate detection. Monthly KS-2 registration still fails
                 # closed and asks for a manual duplicate check.
                 if document_processing.supports_text_extraction(src):
-                    logical_duplicates = ks2_duplicate_detector.find_logical_duplicates(
-                        self.current_project_id, src
-                    )
+                    try:
+                        logical_duplicates = ks2_duplicate_detector.find_logical_duplicates(
+                            self.current_project_id, src
+                        )
+                    except document_processing.DocumentProcessingError as check_error:
+                        answer = QMessageBox.question(
+                            self, "Проверка повторов не завершена",
+                            "Не удалось полностью проверить документ на логические дубли КС-2. "
+                            "Это НЕ означает, что документ уникален.\n\n"
+                            f"Причина: {check_error}\n\n"
+                            "Проверь возможные дубли вручную. Сохранить файл как отдельный документ?",
+                            QMessageBox.Yes | QMessageBox.No, QMessageBox.No
+                        )
+                        if answer != QMessageBox.Yes:
+                            continue
+                        logical_duplicates = []
                 else:
                     logical_duplicates = []
                 if logical_duplicates:

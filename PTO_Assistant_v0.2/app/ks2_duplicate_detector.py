@@ -75,7 +75,12 @@ def find_logical_duplicates(project_id, source_path):
                 "Автоматическая проверка повторов не может считаться полной."
             )
         if not document_processing.supports_text_extraction(stored):
-            continue
+            raise document_processing.DocumentProcessingError(
+                f"Невозможно проверить сохранённый документ ID {row['id']} "
+                f"«{row.get('original_name') or stored.name}»: формат "
+                f"{stored.suffix or 'без расширения'} не поддерживает извлечение текста. "
+                "Проверка повторов КС-2 неполная; требуется ручная проверка."
+            )
         # Stored content is trusted only after its checksum and size have
         # been verified against the document record. Integrity/read errors
         # must reach the UI so the engineer is asked to perform a manual check.
