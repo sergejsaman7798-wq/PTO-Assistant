@@ -567,5 +567,30 @@ class QuantityRegisterTests(unittest.TestCase):
         self.assertFalse(final_item["over_contract"])
 
 
+    def test_project_deletion_cascades_all_quantity_records_without_orphans(self):
+        report = qr.create_monthly_report(
+            self.contract_id, "2026-12", "КС-2-PROJECT-DELETE", self.ks2_doc_1
+        )
+        qr.add_monthly_line(
+            report, self.item_id, "10", self.ks2_doc_1,
+            "таблица 1, строка 3", "Объём для проверки каскадного удаления",
+            source_unit="м3",
+        )
+
+        db.delete_project(self.project_id)
+
+        with db.connect() as con:
+            for table in (
+                "quantity_monthly_lines",
+                "quantity_monthly_reports",
+                "quantity_contract_items",
+                "quantity_contracts",
+                "documents",
+            ):
+                count = con.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+                self.assertEqual(count, 0, table)
+            self.assertEqual(con.execute("PRAGMA foreign_key_check").fetchall(), [])
+
+
 if __name__ == "__main__":
     unittest.main()
