@@ -307,6 +307,25 @@ class QuantityRegisterTests(unittest.TestCase):
                 self.contract_doc, "строка 6", "Количество не указано",
             )
 
+    def test_quantity_rejects_exponent_underscores_and_non_ascii_digits(self):
+        for value in ("1e3", "1E+3", "1_000", "１２３", "١٢٣", "1٢3"):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(qr.QuantityRegisterError, "корректное число"):
+                    qr.add_contract_item(
+                        self.contract_id, "1.2", "Неверная запись количества",
+                        "м3", value, self.contract_doc, "строка 5", "Неподдерживаемая запись",
+                    )
+
+    def test_quantity_accepts_plain_decimal_comma_and_dot(self):
+        for index, value in enumerate(("1,25", "2.50"), start=2):
+            item_id = qr.add_contract_item(
+                self.contract_id, f"1.{index}", "Позиция с десятичным количеством",
+                "м3", value, self.contract_doc, f"строка {index}", "Десятичное количество",
+            )
+            register = qr.get_contract_register(self.contract_id)
+            item = next(row for row in register["items"] if row["item_id"] == item_id)
+            self.assertEqual(item["contract_quantity"], "1.25" if index == 2 else "2.5")
+
     def test_approved_report_is_immutable(self):
         report = qr.create_monthly_report(
             self.contract_id, "2026-01", "КС-2-05", self.ks2_doc_1

@@ -34,8 +34,14 @@ def _decimal_text(number):
 
 
 def _quantity(value, field_name="Количество"):
+    raw = str(value or "").strip()
+    # Accept only ordinary decimal notation. Decimal() also accepts exponent
+    # notation and underscores, which are too easy to enter accidentally in
+    # construction quantities and are not accepted by the document parsers.
+    if not re.fullmatch(r"[+-]?[0-9]+(?:[.,][0-9]+)?", raw):
+        raise QuantityRegisterError(f"{field_name}: укажи корректное число.")
     try:
-        number = Decimal(str(value).replace(",", "."))
+        number = Decimal(raw.replace(",", "."))
     except (InvalidOperation, ValueError, TypeError):
         raise QuantityRegisterError(f"{field_name}: укажи корректное число.")
     if not number.is_finite() or number <= 0:

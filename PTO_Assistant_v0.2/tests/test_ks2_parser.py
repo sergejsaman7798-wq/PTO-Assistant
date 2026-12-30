@@ -181,7 +181,7 @@ class KS2ParserTests(unittest.TestCase):
                 rows = ks2_parser.parse_ks2_segments(
                     [{"locator": "строка 4", "text": f"{code} | Бетон | м3 | 15"}], 3
                 )
-                self.assertEqual(rows[0]["item_code"], "")
+                self.assertEqual(rows, [])
 
     def test_number_parser_preserves_large_decimal_precision(self):
         value = "12345678901234567890123456789.12345678901234567890123456789"
