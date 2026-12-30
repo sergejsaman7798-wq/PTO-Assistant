@@ -74,6 +74,17 @@ class QuantityRegisterTests(unittest.TestCase):
         self.assertEqual(item["approved_quantity"], "12345678901234567890123456789.1")
         self.assertEqual(item["remaining_quantity"], "99999999987654321098765432109876543210.9")
 
+    def test_report_number_rejects_unicode_and_whitespace_variants(self):
+        qr.create_monthly_report(
+            self.contract_id, "2026-01", "КС-2  № １２", self.ks2_doc_1
+        )
+        with self.assertRaisesRegex(qr.QuantityRegisterError, "с учётом пробелов и Unicode"):
+            qr.create_monthly_report(
+                self.contract_id, "2026-02", "КС-2 № 12", self.ks2_doc_2
+            )
+        reports = qr.get_contract_register(self.contract_id)["reports"]
+        self.assertEqual(len(reports), 1)
+
     def test_only_approved_reports_count_in_cumulative_quantity(self):
         jan = qr.create_monthly_report(
             self.contract_id, "2026-01", "КС-2-01", self.ks2_doc_1

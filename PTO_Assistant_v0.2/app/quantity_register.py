@@ -226,12 +226,25 @@ def create_monthly_report(contract_id, period, report_number, source_document_id
     if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", period_value):
         raise QuantityRegisterError("Месяц укажи в формате ГГГГ-ММ, например 2026-03.")
     number = _required(report_number, "Номер КС-2 / отчёта")
+    number_key = " ".join(unicodedata.normalize("NFKC", number).split())
     with db.connect() as con:
         contract = con.execute(
             "SELECT project_id FROM quantity_contracts WHERE id=?", (contract_id,)
         ).fetchone()
         if contract is None:
             raise QuantityRegisterError("Договор не найден.")
+        existing_numbers = con.execute(
+            "SELECT report_number FROM quantity_monthly_reports WHERE contract_id=?",
+            (contract_id,),
+        ).fetchall()
+        if any(
+            " ".join(unicodedata.normalize("NFKC", row["report_number"]).split()) == number_key
+            for row in existing_numbers
+        ):
+            raise QuantityRegisterError(
+                "Отчёт с таким номером уже зарегистрирован по этому договору "
+                "(с учётом пробелов и Unicode-форм)."
+            )
         _document_belongs_to_project(
             con, source_document_id, contract["project_id"], "Месячный отчёт"
         )
