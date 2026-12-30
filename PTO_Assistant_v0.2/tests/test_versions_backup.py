@@ -66,6 +66,38 @@ class VersionAndBackupTests(unittest.TestCase):
             "must not be copied into the backup",
         )
 
+    def test_backup_backfills_missing_legacy_document_integrity_metadata(self):
+        import hashlib
+
+        source = self.root / "legacy-document.pdf"
+        payload = b"legacy document without integrity metadata"
+        source.write_bytes(payload)
+        saved = document_storage.store_document(self.project_id, source, self.target)
+        with db.connect() as con:
+            con.execute(
+                "UPDATE documents SET sha256=NULL, file_size=NULL WHERE id=?",
+                (saved["id"],),
+            )
+
+        archive_path = backup.create_backup()
+
+        # Restore the portable snapshot into a separate application profile.
+        new_app_dir = self.root / "legacy-restore" / "ПТО-АССИСТЕНТ"
+        db.APP_DIR = new_app_dir
+        db.FILES_DIR = new_app_dir / "Файлы объектов"
+        db.DB_PATH = new_app_dir / "pto_assistant.sqlite3"
+        backup.BACKUP_DIR = new_app_dir / "Резервные копии"
+        db.init_db()
+        backup.restore_backup(archive_path)
+
+        with db.connect() as con:
+            restored = con.execute(
+                "SELECT sha256, file_size FROM documents WHERE id=?",
+                (saved["id"],),
+            ).fetchone()
+        self.assertEqual(restored["sha256"], hashlib.sha256(payload).hexdigest())
+        self.assertEqual(restored["file_size"], len(payload))
+
     def test_backup_contains_database_files_and_valid_manifest(self):
         source = self.root / "паспорт.pdf"
         source.write_bytes(b"passport content")
