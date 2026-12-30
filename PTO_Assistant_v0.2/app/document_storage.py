@@ -201,6 +201,18 @@ def store_revision(project_id, base_document_id, source_path, target_dir):
     if duplicate:
         raise DuplicateDocumentError(duplicate)
 
+    # A revision must never be attached to a base file that has changed in
+    # storage since its recorded checksum. Legacy bases without a checksum
+    # require the same one-time engineer review as other stored documents.
+    from . import document_processing
+    try:
+        document_processing.verify_stored_document(base_document_id)
+    except document_processing.DocumentProcessingError as exc:
+        raise ValueError(
+            "Нельзя создать новую редакцию: исходный документ не прошёл проверку "
+            "целостности. Проверь или восстанови исходный файл.\\n" + str(exc)
+        ) from exc
+
     root_id = base["version_of_id"] or base["id"]
     versions = db.list_document_versions(root_id)
     version_number = len(versions) + 1
