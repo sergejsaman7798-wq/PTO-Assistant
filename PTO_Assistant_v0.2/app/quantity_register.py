@@ -223,7 +223,7 @@ def add_contract_items(contract_id, items):
 def create_monthly_report(contract_id, period, report_number, source_document_id):
     ensure_schema()
     period_value = _required(period, "Отчётный месяц")
-    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", period_value):
+    if not re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])", period_value):
         raise QuantityRegisterError("Месяц укажи в формате ГГГГ-ММ, например 2026-03.")
     number = _required(report_number, "Номер КС-2 / отчёта")
     number_key = " ".join(unicodedata.normalize("NFKC", number).split())

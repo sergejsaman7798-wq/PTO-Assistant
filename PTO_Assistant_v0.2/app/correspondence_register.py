@@ -50,7 +50,7 @@ def _optional_date(value, label):
     result = str(value or "").strip()
     if not result:
         return None
-    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", result):
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", result):
         raise CorrespondenceError(f"{label}: используй формат ГГГГ-ММ-ДД.")
     try:
         date.fromisoformat(result)

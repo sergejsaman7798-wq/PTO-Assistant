@@ -85,6 +85,16 @@ class QuantityRegisterTests(unittest.TestCase):
         reports = qr.get_contract_register(self.contract_id)["reports"]
         self.assertEqual(len(reports), 1)
 
+    def test_monthly_period_rejects_fullwidth_unicode_digits(self):
+        for period in ("２０２６-０１", "2026-０１", "２０２６-01"):
+            with self.subTest(period=period):
+                with self.assertRaisesRegex(qr.QuantityRegisterError, "формате ГГГГ-ММ"):
+                    qr.create_monthly_report(
+                        self.contract_id, period, f"КС-2-{period}", self.ks2_doc_1
+                    )
+        reports = qr.get_contract_register(self.contract_id)["reports"]
+        self.assertEqual(reports, [])
+
     def test_only_approved_reports_count_in_cumulative_quantity(self):
         jan = qr.create_monthly_report(
             self.contract_id, "2026-01", "КС-2-01", self.ks2_doc_1

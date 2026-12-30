@@ -39,6 +39,22 @@ class CorrespondenceRegisterTests(unittest.TestCase):
             self.project_id, name, db.FILES_DIR / name, category="Письмо"
         )
 
+    def test_correspondence_dates_reject_fullwidth_unicode_digits(self):
+        with self.assertRaisesRegex(cr.CorrespondenceError, "формат ГГГГ-ММ-ДД"):
+            cr.create_correspondence(
+                self.project_id, "extension", "Некорректная дата",
+                requested_deadline="２０２７-０２-１５",
+            )
+        record_id = cr.create_correspondence(
+            self.project_id, "extension", "Проверка даты письма"
+        )
+        with self.assertRaisesRegex(cr.CorrespondenceError, "формат ГГГГ-ММ-ДД"):
+            cr.add_entry(
+                record_id, "outgoing", "Письмо с некорректной датой",
+                document_id=self.outgoing_doc, entry_date="2026-１２-２０",
+            )
+        self.assertEqual(cr.get_correspondence(record_id)["entries"], [])
+
     def test_extension_request_and_approved_deadline_are_separate(self):
         record_id = cr.create_correspondence(
             self.project_id, "extension", "Продление срока работ",
