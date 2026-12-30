@@ -1118,7 +1118,18 @@ class MainWindow(QMainWindow):
                 logical_duplicates = ks2_duplicate_detector.find_logical_duplicates(
                     self.current_project_id, source_row["stored_path"]
                 )
-            except Exception:
+            except Exception as exc:
+                answer = QMessageBox.warning(
+                    dlg, "Не удалось проверить повтор КС-2",
+                    "Автоматическая проверка на повторное использование КС-2 не завершилась. "
+                    "Это не означает, что документ уникален. Проверь вручную, не зарегистрирован "
+                    "ли этот акт ранее, прежде чем создавать ещё один месячный отчёт.\n\n"
+                    f"Причина проверки: {exc}\n\n"
+                    "Продолжить после ручной проверки?",
+                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+                )
+                if answer != QMessageBox.Yes:
+                    return
                 logical_duplicates = []
             duplicate_ids = {
                 row["id"] for row in logical_duplicates if row["id"] != source_id
