@@ -332,18 +332,36 @@ def verify_stored_document(document_id):
         raise DocumentProcessingError(
             f"Сохранённый файл «{row['original_name']}» не найден. Проверка не выполнена."
         )
-    if row["sha256"]:
-        actual_hash = document_storage.calculate_sha256(stored_file)
-        if actual_hash.lower() != str(row["sha256"]).lower():
-            raise DocumentProcessingError(
-                f"Контрольная сумма файла «{row['original_name']}» не совпадает с базой данных. "
-                "Файл мог быть изменён или повреждён. Проверка не выполнена."
-            )
-    if (row["file_size"] is not None
-            and stored_file.stat().st_size != row["file_size"]):
+    actual_size = stored_file.stat().st_size
+    if row["file_size"] is not None and actual_size != row["file_size"]:
         raise DocumentProcessingError(
             f"Размер файла «{row['original_name']}» не совпадает с базой данных. "
-            "Проверка не выполнена."
+            "Файл мог быть изменён или повреждён. Проверка не выполнена."
+        )
+
+    if not row["sha256"]:
+        # Older application versions did not persist a content hash. Establish
+        # a baseline once, but do not claim the legacy file is verified: the
+        # current bytes must first be compared by the engineer with the original.
+        actual_hash = document_storage.calculate_sha256(stored_file)
+        with db.connect() as con:
+            con.execute(
+                "UPDATE documents SET sha256=?, file_size=COALESCE(file_size, ?) "
+                "WHERE id=? AND sha256 IS NULL",
+                (actual_hash, actual_size, document_id),
+            )
+        raise DocumentProcessingError(
+            f"Для старого документа «{row['original_name']}» контрольная сумма ранее "
+            "не сохранялась. Текущий файл зарегистрирован как контрольный экземпляр, "
+            "но его неизменность за прошлый период подтвердить невозможно. "
+            "Сверь файл с исходным экземпляром; после проверки повтори операцию."
+        )
+
+    actual_hash = document_storage.calculate_sha256(stored_file)
+    if actual_hash.lower() != str(row["sha256"]).lower():
+        raise DocumentProcessingError(
+            f"Контрольная сумма файла «{row['original_name']}» не совпадает с базой данных. "
+            "Файл мог быть изменён или повреждён. Проверка не выполнена."
         )
     return stored_file
 
