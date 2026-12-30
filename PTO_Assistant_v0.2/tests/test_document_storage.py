@@ -141,6 +141,23 @@ class DocumentStorageTests(unittest.TestCase):
         self.assertEqual(Path(original["stored_path"]).read_bytes(), b"original ks2")
         self.assertEqual(Path(result["stored_path"]).read_bytes(), b"corrected ks2")
 
+    def test_revision_rejects_modified_base_document(self):
+        original_path = self.root / "base.pdf"
+        revised_path = self.root / "revision.pdf"
+        original_path.write_bytes(b"original bytes")
+        revised_path.write_bytes(b"new revision bytes")
+        original = document_storage.store_document(self.project_id, original_path, self.target)
+        Path(original["stored_path"]).write_bytes(b"tampered bytes")
+
+        with self.assertRaisesRegex(ValueError, "Контрольная сумма файла"):
+            document_storage.store_revision(
+                self.project_id, original["id"], revised_path, self.target
+            )
+
+        self.assertEqual(len(db.list_documents(self.project_id)), 1)
+        self.assertEqual(Path(original["stored_path"]).read_bytes(), b"tampered bytes")
+        self.assertFalse((self.target / "base_v2.pdf").exists())
+
     def test_revision_rejects_different_file_format(self):
         original_path = self.root / "Проект.pdf"
         revised_path = self.root / "Проект.docx"
