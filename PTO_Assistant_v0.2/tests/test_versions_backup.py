@@ -481,6 +481,24 @@ class VersionAndBackupTests(unittest.TestCase):
             "лист КС-2, строка 1", "12 м3", "м3"
         )
         qr.approve_monthly_report(report_id)
+
+        draft_report_id = qr.create_monthly_report(
+            contract_id, "2027-01", "КС-2-ЧЕРНОВИК", second["id"]
+        )
+        qr.add_monthly_line(
+            draft_report_id, item_id, "5", second["id"],
+            "лист КС-2, строка 2", "5 м3", "м3"
+        )
+
+        rejected_report_id = qr.create_monthly_report(
+            contract_id, "2027-02", "КС-2-ОТКЛОНЁН", second["id"]
+        )
+        qr.add_monthly_line(
+            rejected_report_id, item_id, "7", second["id"],
+            "лист КС-2, строка 3", "7 м3", "м3"
+        )
+        qr.reject_monthly_report(rejected_report_id)
+
         correspondence_id = cr.create_correspondence(
             self.project_id, "extension", "Проверка восстановления согласования",
             contract_id=contract_id, contract_item_id=item_id,
@@ -537,6 +555,12 @@ class VersionAndBackupTests(unittest.TestCase):
             self.assertTrue(restored_path.is_file())
             self.assertEqual(restored_path.read_bytes(), expected_bytes)
             self.assertTrue(restored_path.resolve().is_relative_to(db.FILES_DIR.resolve()))
+            import hashlib
+            self.assertEqual(
+                restored_by_id[document_id]["sha256"],
+                hashlib.sha256(expected_bytes).hexdigest(),
+            )
+            self.assertEqual(restored_by_id[document_id]["file_size"], len(expected_bytes))
         self.assertEqual(restored_by_id[second["id"]]["version_of_id"], first["id"])
 
         other_row = db.list_documents(second_project_id)[0]
@@ -568,6 +592,39 @@ class VersionAndBackupTests(unittest.TestCase):
         self.assertEqual(restored_register["reports"][0]["status"], "approved")
         self.assertEqual(
             restored_register["reports"][0]["source_document_id"], first["id"]
+        )
+        restored_reports = {
+            report["id"]: report for report in restored_register["reports"]
+        }
+        self.assertEqual(
+            restored_reports[report_id]["status"], "approved"
+        )
+        self.assertEqual(
+            restored_reports[draft_report_id]["status"], "draft"
+        )
+        self.assertEqual(
+            restored_reports[draft_report_id]["source_document_id"], second["id"]
+        )
+        self.assertEqual(
+            restored_reports[rejected_report_id]["status"], "rejected"
+        )
+        self.assertEqual(
+            restored_reports[rejected_report_id]["source_document_id"], second["id"]
+        )
+        self.assertEqual(
+            restored_reports[draft_report_id]["lines"][0]["quantity"], "5"
+        )
+        self.assertEqual(
+            restored_reports[rejected_report_id]["lines"][0]["quantity"], "7"
+        )
+        self.assertEqual(
+            restored_register["items"][0]["approved_quantity"], "12"
+        )
+        self.assertEqual(
+            restored_register["items"][0]["draft_quantity"], "5"
+        )
+        self.assertEqual(
+            restored_register["items"][0]["remaining_quantity"], "88"
         )
         restored_correspondence = cr.get_correspondence(correspondence_id)
         self.assertEqual(restored_correspondence["record"]["contract_id"], contract_id)
