@@ -378,7 +378,8 @@ def approve_monthly_report(report_id):
     ensure_schema()
     with db.connect() as con:
         report = con.execute(
-            "SELECT status FROM quantity_monthly_reports WHERE id=?", (report_id,)
+            "SELECT status, source_document_id FROM quantity_monthly_reports WHERE id=?",
+            (report_id,),
         ).fetchone()
         if report is None:
             raise QuantityRegisterError("Месячный отчёт не найден.")
@@ -390,6 +391,21 @@ def approve_monthly_report(report_id):
         ).fetchone()[0]
         if count == 0:
             raise QuantityRegisterError("Нельзя подтвердить пустой отчёт без строк объёмов.")
+
+        # Recheck the bound source at the approval boundary. It may have been
+        # changed or removed after rows were imported or entered manually.
+        # This verifies file presence/hash/size only; scanned or unsupported
+        # formats do not need to be text-extracted to approve a reviewed report.
+        from . import document_processing
+        try:
+            document_processing.verify_stored_document(report["source_document_id"])
+        except document_processing.DocumentProcessingError as exc:
+            raise QuantityRegisterError(
+                "Нельзя утвердить отчёт: исходный файл КС-2 не прошёл проверку "
+                "целостности. Исправь или восстанови исходный документ и повтори "
+                "проверку.\n" + str(exc)
+            ) from exc
+
         con.execute(
             "UPDATE quantity_monthly_reports SET status='approved', approved_at=? WHERE id=?",
             (_now(), report_id),
