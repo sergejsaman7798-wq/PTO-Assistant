@@ -94,7 +94,7 @@ class DocumentStorageTests(unittest.TestCase):
         incoming = self.root / "КС-2-повтор.pdf"
         incoming.write_bytes(b"same ks2 content")
 
-        with self.assertRaisesRegex(ValueError, "контрольная сумма ранее не сохранялась"):
+        with self.assertRaisesRegex(ValueError, "(?i)контрольная сумма ранее не сохранялась"):
             document_storage.store_revision(
                 self.project_id, legacy_id, incoming, self.target
             )
