@@ -26,7 +26,10 @@ def parse_quantity(value):
         return None
     if not number.is_finite() or number <= 0:
         return None
-    return format(number.normalize(), "f")
+    result = format(number, "f")
+    if "." in result:
+        result = result.rstrip("0").rstrip(".")
+    return result or "0"
 
 def _norm(value):
     # NFKC keeps equivalent unit spellings comparable without collapsing

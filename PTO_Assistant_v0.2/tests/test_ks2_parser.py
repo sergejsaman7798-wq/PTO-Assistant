@@ -170,6 +170,10 @@ class KS2ParserTests(unittest.TestCase):
         self.assertIsNone(ks2_parser.parse_quantity("0"))
         self.assertIsNone(ks2_parser.parse_quantity("-1"))
 
+    def test_number_parser_preserves_large_decimal_precision(self):
+        value = "12345678901234567890123456789.12345678901234567890123456789"
+        self.assertEqual(ks2_parser.parse_quantity(value), value)
+
     def test_requires_source_document(self):
         with self.assertRaises(ks2_parser.KS2ParseError):
             ks2_parser.parse_ks2_segments([], None)
