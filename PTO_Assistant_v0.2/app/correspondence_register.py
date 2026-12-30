@@ -5,6 +5,7 @@
 только новыми строками.
 """
 from datetime import date, datetime
+import re
 import sqlite3
 
 from . import database as db
@@ -49,6 +50,8 @@ def _optional_date(value, label):
     result = str(value or "").strip()
     if not result:
         return None
+    if not re.fullmatch(r"\\d{4}-\\d{2}-\\d{2}", result):
+        raise CorrespondenceError(f"{label}: используй формат ГГГГ-ММ-ДД.")
     try:
         date.fromisoformat(result)
     except ValueError as exc:
