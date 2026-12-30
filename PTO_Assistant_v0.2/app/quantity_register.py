@@ -267,10 +267,10 @@ def _add_monthly_line_in_connection(con, report_id, contract_item_id, quantity,
     _document_belongs_to_project(
         con, source_document_id, report["project_id"], "Источник месячного объёма"
     )
-    # Locator is a human-readable reference and may differ only by case or
-    # whitespace. Compare a canonical key so cosmetic formatting cannot let
-    # the same source row be imported twice. Preserve the original locator.
-    locator_key = " ".join(locator.casefold().split())
+    # Normalize Unicode compatibility forms, case and whitespace so visually
+    # equivalent references cannot bypass duplicate-source protection.
+    # Preserve the engineer-entered locator for display and traceability.
+    locator_key = " ".join(unicodedata.normalize("NFKC", locator).casefold().split())
     existing_locators = con.execute(
         """SELECT l.source_locator
            FROM quantity_monthly_lines l
@@ -280,7 +280,9 @@ def _add_monthly_line_in_connection(con, report_id, contract_item_id, quantity,
         (report["contract_id"], source_document_id),
     ).fetchall()
     duplicate = any(
-        " ".join(str(row["source_locator"]).casefold().split()) == locator_key
+        " ".join(
+            unicodedata.normalize("NFKC", str(row["source_locator"])).casefold().split()
+        ) == locator_key
         for row in existing_locators
     )
     if duplicate:
