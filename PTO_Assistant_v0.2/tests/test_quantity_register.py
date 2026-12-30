@@ -181,6 +181,29 @@ class QuantityRegisterTests(unittest.TestCase):
         self.assertEqual(lines[0]["source_document_name"], "ks2-2026-01.pdf")
 
 
+    def test_monthly_line_normalizes_superscript_unit_powers_without_merging_dimensions(self):
+        square_item = qr.add_contract_item(
+            self.contract_id, "1.2", "Устройство гидроизоляции",
+            "м²", "100", self.contract_doc, "таблица 2, строка 5",
+            "Устройство гидроизоляции — 100 м²",
+        )
+        square_report = qr.create_monthly_report(
+            self.contract_id, "2026-03", "КС-2-SQUARE-UNIT", self.ks2_doc_1
+        )
+        qr.add_monthly_line(
+            square_report, square_item, "10", self.ks2_doc_1, "строка 20",
+            "Устройство гидроизоляции — 10 м2", source_unit="м2",
+        )
+        cubic_report = qr.create_monthly_report(
+            self.contract_id, "2026-04", "КС-2-CUBIC-UNIT", self.ks2_doc_2
+        )
+        with self.assertRaisesRegex(qr.QuantityRegisterError, "Единица измерения КС-2"):
+            qr.add_monthly_line(
+                cubic_report, square_item, "5", self.ks2_doc_2, "строка 21",
+                "Устройство гидроизоляции — 5 м³", source_unit="м³",
+            )
+        self.assertEqual(len(qr.list_monthly_lines(cubic_report)), 0)
+
     def test_contract_register_reports_include_bound_source_document(self):
         report = qr.create_monthly_report(
             self.contract_id, "2026-03", "КС-2-REGISTER-SOURCE", self.ks2_doc_2
