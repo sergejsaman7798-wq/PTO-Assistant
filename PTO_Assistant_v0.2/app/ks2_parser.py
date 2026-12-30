@@ -5,6 +5,7 @@
 """
 from decimal import Decimal, InvalidOperation
 import re
+import unicodedata
 
 class KS2ParseError(ValueError):
     """Ошибка входных данных парсера КС-2."""
@@ -28,7 +29,10 @@ def parse_quantity(value):
     return format(number.normalize(), "f")
 
 def _norm(value):
-    return " ".join(re.findall(r"[0-9a-zа-яё]+", str(value or "").casefold()))
+    # NFKC keeps equivalent unit spellings comparable without collapsing
+    # distinct powers such as м² and м³ into the same token.
+    normalized = unicodedata.normalize("NFKC", str(value or "")).casefold()
+    return " ".join(re.findall(r"[0-9a-zа-яё]+", normalized))
 
 _HEADER_ALIASES = {
     "code": ("шифр", "код позиции", "код", "номер позиции"),
