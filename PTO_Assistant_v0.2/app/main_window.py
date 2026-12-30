@@ -1113,39 +1113,40 @@ class MainWindow(QMainWindow):
                 return
             # A separately stored copy of an already registered KS-2 can bypass
             # document-ID-based source-row duplicate checks. Warn before creating
-            # another monthly report from a logically identical document.
+            # another monthly report from the same source or a logically identical copy.
             try:
                 logical_duplicates = ks2_duplicate_detector.find_logical_duplicates(
                     self.current_project_id, source_row["stored_path"]
                 )
             except Exception:
                 logical_duplicates = []
-            if logical_duplicates:
-                duplicate_ids = {row["id"] for row in logical_duplicates if row["id"] != source_id}
-                candidate_source_ids = duplicate_ids | {source_id}
-                existing_reports = quantity_register.get_contract_register(contract_id)["reports"]
-                related_reports = [
-                    report for report in existing_reports
-                    if report.get("source_document_id") in candidate_source_ids
+            duplicate_ids = {
+                row["id"] for row in logical_duplicates if row["id"] != source_id
+            }
+            candidate_source_ids = duplicate_ids | {source_id}
+            existing_reports = quantity_register.get_contract_register(contract_id)["reports"]
+            related_reports = [
+                report for report in existing_reports
+                if report.get("source_document_id") in candidate_source_ids
+            ]
+            if related_reports:
+                report_lines = [
+                    f'{report["period"]} • № {report["report_number"]} • '
+                    f'{report["status"]} • источник ID {report["source_document_id"]}'
+                    for report in related_reports
                 ]
-                if related_reports:
-                    report_lines = [
-                        f'{report["period"]} • № {report["report_number"]} • '
-                        f'{report["status"]} • источник ID {report["source_document_id"]}'
-                        for report in related_reports
-                    ]
-                    answer = QMessageBox.warning(
-                        dlg, "Возможный повторный КС-2",
-                        "Выбранный документ или его копия с идентичным извлечённым содержимым "
-                        "уже закреплён за месячным отчётом этого договора. "
-                        "Повторное использование может привести к двойному учёту одного акта. "
-                        "Проверь, не зарегистрирован ли этот КС-2 ранее.\n\n"
-                        + "\n".join(report_lines)
-                        + "\n\nПродолжить создание отчёта только после проверки?",
-                        QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
-                    )
-                    if answer != QMessageBox.Yes:
-                        return
+                answer = QMessageBox.warning(
+                    dlg, "Возможный повторный КС-2",
+                    "Этот документ или его копия с идентичным извлечённым содержимым "
+                    "уже закреплён за месячным отчётом этого договора. "
+                    "Повторное использование может привести к двойному учёту одного акта. "
+                    "Проверь, не зарегистрирован ли этот КС-2 ранее.\n\n"
+                    + "\n".join(report_lines)
+                    + "\n\nПродолжить создание отчёта только после проверки?",
+                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+                )
+                if answer != QMessageBox.Yes:
+                    return
             confirmed = QMessageBox.question(
                 dlg, "Проверка источника КС-2",
                 f"За месячным отчётом будет закреплён документ:\n"
