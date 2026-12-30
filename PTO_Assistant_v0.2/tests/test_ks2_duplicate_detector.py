@@ -65,7 +65,7 @@ class KS2DuplicateDetectorTests(unittest.TestCase):
             )
         )
 
-    def test_logical_duplicate_check_ignores_modified_stored_document(self):
+    def test_logical_duplicate_check_fails_when_stored_document_integrity_fails(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             source = Path(temp_dir) / "incoming.pdf"
             source.write_bytes(b"incoming file")
@@ -88,9 +88,45 @@ class KS2DuplicateDetectorTests(unittest.TestCase):
                 patch.object(ks2_duplicate_detector.db, "list_documents",
                              return_value=[row]),
             ):
-                matches = ks2_duplicate_detector.find_logical_duplicates(1, source)
-            self.assertEqual(matches, [])
+                with self.assertRaisesRegex(DocumentProcessingError, "checksum mismatch"):
+                    ks2_duplicate_detector.find_logical_duplicates(1, source)
             verify.assert_called_once_with(42)
+
+    def test_logical_duplicate_check_fails_when_stored_document_is_missing(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            source = Path(temp_dir) / "incoming.pdf"
+            source.write_bytes(b"incoming file")
+            missing = Path(temp_dir) / "missing.pdf"
+            row = {
+                "id": 43,
+                "stored_path": str(missing),
+                "original_name": "КС-2.pdf",
+            }
+            segments = [{"locator": "страница 1", "text": self.text}]
+            with (
+                patch.object(ks2_duplicate_detector.document_processing,
+                             "supports_text_extraction", return_value=True),
+                patch.object(ks2_duplicate_detector.document_processing,
+                             "extract_document", return_value=segments),
+                patch.object(ks2_duplicate_detector.db, "list_documents",
+                             return_value=[row]),
+            ):
+                with self.assertRaisesRegex(DocumentProcessingError, "ID 43"):
+                    ks2_duplicate_detector.find_logical_duplicates(1, source)
+
+    def test_logical_duplicate_check_fails_when_source_cannot_be_read(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            source = Path(temp_dir) / "incoming.pdf"
+            source.write_bytes(b"incoming file")
+            with (
+                patch.object(ks2_duplicate_detector.document_processing,
+                             "supports_text_extraction", return_value=True),
+                patch.object(ks2_duplicate_detector.document_processing,
+                             "extract_document",
+                             side_effect=DocumentProcessingError("source read error")),
+            ):
+                with self.assertRaisesRegex(DocumentProcessingError, "source read error"):
+                    ks2_duplicate_detector.find_logical_duplicates(1, source)
 
     def test_short_document_is_not_fingerprinted(self):
         self.assertIsNone(
