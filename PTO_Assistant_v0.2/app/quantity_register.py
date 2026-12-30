@@ -153,6 +153,21 @@ def _add_contract_item_in_connection(con, contract_id, item_code, description,
     _document_belongs_to_project(
         con, source_document_id, contract["project_id"], "Источник договорной позиции"
     )
+    # Normalize Unicode compatibility forms and whitespace for code identity.
+    # Preserve case: engineering codes may be case-sensitive.
+    code_key = " ".join(unicodedata.normalize("NFKC", code).split())
+    existing_codes = con.execute(
+        "SELECT item_code FROM quantity_contract_items WHERE contract_id=?",
+        (contract_id,),
+    ).fetchall()
+    if any(
+        " ".join(unicodedata.normalize("NFKC", str(row["item_code"])).split()) == code_key
+        for row in existing_codes
+    ):
+        raise QuantityRegisterError(
+            "Позиция с таким шифром уже есть в этом договоре "
+            "(с учётом Unicode-форм и пробелов)."
+        )
     try:
         cur = con.execute(
             """INSERT INTO quantity_contract_items
