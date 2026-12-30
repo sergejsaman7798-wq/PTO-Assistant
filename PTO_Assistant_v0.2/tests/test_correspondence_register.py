@@ -91,6 +91,35 @@ class CorrespondenceRegisterTests(unittest.TestCase):
         self.assertEqual(record["approved_material"], "Материал Б, марка Б-2")
         self.assertEqual(record["status"], "approved_with_conditions")
 
+    def test_approved_terms_cannot_be_recorded_before_approval(self):
+        extension_id = cr.create_correspondence(
+            self.project_id, "extension", "Запрос продления",
+            requested_deadline="2027-04-15",
+        )
+        with self.assertRaisesRegex(cr.CorrespondenceError, "только при фиксации"):
+            cr.set_status(
+                extension_id, "sent", "Запрос отправлен",
+                approved_deadline="2027-04-10",
+            )
+        extension = cr.get_correspondence(extension_id)["record"]
+        self.assertEqual(extension["status"], "draft")
+        self.assertIsNone(extension["approved_deadline"])
+        cr.set_status(extension_id, "sent", "Запрос отправлен")
+        self.assertIsNone(cr.get_correspondence(extension_id)["record"]["approved_deadline"])
+
+        material_id = cr.create_correspondence(
+            self.project_id, "material_substitution", "Замена материала",
+            original_material="Материал по РД А", proposed_material="Материал Б",
+        )
+        with self.assertRaisesRegex(cr.CorrespondenceError, "только при фиксации"):
+            cr.set_status(
+                material_id, "sent", "Предложение направлено",
+                approved_material="Материал Б-2",
+            )
+        material = cr.get_correspondence(material_id)["record"]
+        self.assertEqual(material["status"], "draft")
+        self.assertEqual(material["approved_material"], "")
+
     def test_approval_requires_confirmed_deadline_or_material(self):
         extension_id = cr.create_correspondence(
             self.project_id, "extension", "Продление",
