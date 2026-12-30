@@ -65,6 +65,42 @@ def _validate_document_files(database_path, files_root):
             )
 
 
+def _populate_document_integrity_metadata(database_path, files_root):
+    """Заполняет отсутствующие SHA-256 и размеры в переносимом снимке старых БД."""
+    con = sqlite3.connect(str(database_path))
+    try:
+        rows = con.execute(
+            "SELECT id, stored_path, sha256, file_size FROM documents"
+        ).fetchall()
+        for document_id, stored_path, expected_hash, expected_size in rows:
+            relative = _portable_relative_path(stored_path)
+            source = Path(files_root) / relative
+            if not source.is_file():
+                raise ValueError(
+                    f"Файл документа №{document_id} отсутствует: {relative}"
+                )
+            actual_size = source.stat().st_size
+            actual_hash = _sha256(source)
+            if expected_hash and actual_hash.lower() != str(expected_hash).lower():
+                raise ValueError(
+                    f"Контрольная сумма файла документа №{document_id} не совпадает с базой данных."
+                )
+            if expected_size is not None and actual_size != expected_size:
+                raise ValueError(
+                    f"Размер файла документа №{document_id} не совпадает с базой данных."
+                )
+            if expected_hash is None or expected_size is None:
+                con.execute(
+                    "UPDATE documents SET sha256=?, file_size=? WHERE id=?",
+                    (expected_hash or actual_hash,
+                     expected_size if expected_size is not None else actual_size,
+                     document_id),
+                )
+        con.commit()
+    finally:
+        con.close()
+
+
 def _make_database_paths_portable(database_path):
     """Заменяет абсолютные пути в снимке БД на пути относительно папки файлов."""
     con = sqlite3.connect(str(database_path))
@@ -195,6 +231,7 @@ def create_backup():
             source.close()
 
         _validate_document_files(temp_db, db.FILES_DIR)
+        _populate_document_integrity_metadata(temp_db, db.FILES_DIR)
         _make_database_paths_portable(temp_db)
 
         entries = []
