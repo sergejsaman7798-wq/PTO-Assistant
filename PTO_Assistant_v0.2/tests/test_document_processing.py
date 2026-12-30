@@ -1,4 +1,5 @@
 import os
+import hashlib
 import sys
 import tempfile
 import unittest
@@ -31,7 +32,13 @@ class DocumentProcessingTests(unittest.TestCase):
         self.temp.cleanup()
 
     def _add_document(self, path):
-        return db.add_document(self.project_id, path.name, path, file_extension=path.suffix)
+        content = path.read_bytes()
+        return db.add_document(
+            self.project_id, path.name, path,
+            sha256=hashlib.sha256(content).hexdigest(),
+            file_size=len(content),
+            file_extension=path.suffix,
+        )
 
     def test_txt_extraction_keeps_line_locations(self):
         path = self.docs_dir / "акт.txt"
@@ -216,6 +223,29 @@ class DocumentProcessingTests(unittest.TestCase):
             document_processing.DocumentProcessingError, "Контрольная сумма"
         ):
             document_processing.verify_stored_document(document_id)
+
+    def test_verify_stored_document_requires_review_for_legacy_file_without_hash(self):
+        path = self.docs_dir / "старый-документ-без-хеша.txt"
+        path.write_text("Содержимое старого исходного документа", encoding="utf-8")
+        document_id = db.add_document(
+            self.project_id, path.name, path, file_extension=path.suffix
+        )
+
+        with self.assertRaisesRegex(
+            document_processing.DocumentProcessingError, "контрольная сумма ранее не сохранялась"
+        ):
+            document_processing.verify_stored_document(document_id)
+
+        with db.connect() as con:
+            row = con.execute(
+                "SELECT sha256, file_size FROM documents WHERE id=?", (document_id,)
+            ).fetchone()
+        self.assertEqual(row["sha256"], hashlib.sha256(path.read_bytes()).hexdigest())
+        self.assertEqual(row["file_size"], path.stat().st_size)
+
+        # Once the engineer has compared the legacy file with the original,
+        # subsequent checks can verify it against the newly recorded baseline.
+        self.assertEqual(document_processing.verify_stored_document(document_id), path)
 
     def test_verify_stored_document_rejects_missing_file(self):
         path = self.docs_dir / "ручной-источник-отсутствует.txt"
