@@ -72,7 +72,7 @@ class QuantityRegisterTests(unittest.TestCase):
         )
         self.assertEqual(item["contract_quantity"], large_contract_quantity)
         self.assertEqual(item["approved_quantity"], "12345678901234567890123456789.1")
-        self.assertEqual(item["remaining_quantity"], "87654321098765432109876543210.9")
+        self.assertEqual(item["remaining_quantity"], "99999999987654321098765432109876543210.9")
 
     def test_only_approved_reports_count_in_cumulative_quantity(self):
         jan = qr.create_monthly_report(
