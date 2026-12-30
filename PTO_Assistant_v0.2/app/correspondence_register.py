@@ -224,6 +224,14 @@ def set_status(correspondence_id, new_status, note="",
                 "Недопустимый переход статуса: согласование нельзя вернуть на предыдущий этап. "
                 "Проверь текущий статус или создай отдельную запись."
             )
+        if new_status not in ("approved", "approved_with_conditions"):
+            if deadline is not None or (
+                approved_material is not None and str(approved_material).strip()
+            ):
+                raise CorrespondenceError(
+                    "Согласованные срок и материал можно записывать только при фиксации "
+                    "подтверждённого решения."
+                )
         if row["kind"] == "extension" and new_status in ("approved", "approved_with_conditions"):
             if deadline is None and not row["approved_deadline"]:
                 raise CorrespondenceError("Для согласованного продления укажи подтверждённую дату.")
