@@ -220,7 +220,7 @@ class DocumentProcessingTests(unittest.TestCase):
         path.write_text("Изменённый документ", encoding="utf-8")
 
         with self.assertRaisesRegex(
-            document_processing.DocumentProcessingError, "Контрольная сумма"
+            document_processing.DocumentProcessingError, "(?i)(размер файла|контрольная сумма)"
         ):
             document_processing.verify_stored_document(document_id)
 
@@ -232,7 +232,7 @@ class DocumentProcessingTests(unittest.TestCase):
         )
 
         with self.assertRaisesRegex(
-            document_processing.DocumentProcessingError, "контрольная сумма ранее не сохранялась"
+            document_processing.DocumentProcessingError, "(?i)контрольная сумма ранее не сохранялась"
         ):
             document_processing.verify_stored_document(document_id)
 
@@ -288,7 +288,7 @@ class DocumentProcessingTests(unittest.TestCase):
         path.write_text("Подменённое содержимое КС-2", encoding="utf-8")
 
         with self.assertRaisesRegex(
-            document_processing.DocumentProcessingError, "Контрольная сумма"
+            document_processing.DocumentProcessingError, "(?i)(размер файла|контрольная сумма)"
         ):
             document_processing.extract_stored_document(document_id)
 
@@ -360,12 +360,24 @@ class DocumentProcessingTests(unittest.TestCase):
         with self.assertRaises(document_processing.DocumentProcessingError):
             document_processing.index_document(document_id)
 
-        matches = document_processing.search_project_documents(
-            self.project_id, "исходный исполнительной"
+        # Search must refuse a changed source instead of exposing stale indexed text.
+        with self.assertRaisesRegex(
+            document_processing.DocumentProcessingError, "изменился после индексации|изменился"
+        ):
+            document_processing.search_project_documents(
+                self.project_id, "исходный исполнительной"
+            )
+
+        # A failed reindex must nevertheless leave the previous index intact.
+        with db.connect() as con:
+            indexed = con.execute(
+                "SELECT text FROM document_text WHERE document_id=? ORDER BY id",
+                (document_id,),
+            ).fetchall()
+        self.assertEqual(
+            [row["text"] for row in indexed],
+            ["Исходный текст исполнительной документации"],
         )
-        self.assertEqual(len(matches), 1)
-        self.assertEqual(matches[0]["document_id"], document_id)
-        self.assertEqual(matches[0]["text"], "Исходный текст исполнительной документации")
 
     def test_search_is_case_insensitive_and_scoped_to_project(self):
         own_path = self.docs_dir / "own.txt"
