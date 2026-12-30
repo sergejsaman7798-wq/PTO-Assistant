@@ -235,6 +235,15 @@ class CorrespondenceRegisterTests(unittest.TestCase):
             ["approved_with_conditions", "approved"],
         )
 
+    def test_non_calendar_iso_date_forms_are_rejected(self):
+        for invalid in ("2026-W01-1", "20261231"):
+            with self.subTest(value=invalid):
+                with self.assertRaisesRegex(cr.CorrespondenceError, "ГГГГ-ММ-ДД"):
+                    cr.create_correspondence(
+                        self.project_id, "extension", "Продление",
+                        requested_deadline=invalid,
+                    )
+
     def test_invalid_dates_are_rejected(self):
         with self.assertRaisesRegex(cr.CorrespondenceError, "ГГГГ-ММ-ДД"):
             cr.create_correspondence(
