@@ -396,7 +396,10 @@ class QuantityRegisterTests(unittest.TestCase):
             "source_locator": contract_candidates[0]["source_locator"],
             "evidence": contract_candidates[0]["evidence"],
         }])
-        contract_item = qr.get_contract_register(self.contract_id)["items"][0]
+        contract_item = next(
+            item for item in qr.get_contract_register(self.contract_id)["items"]
+            if item["item_code"] == contract_candidates[0]["item_code"]
+        )
 
         def import_and_review_ks2(report_id, source_id, period_quantity, locator):
             candidates = ks2_parser.parse_ks2_segments([{
