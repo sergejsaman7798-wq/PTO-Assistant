@@ -182,6 +182,13 @@ class QuantityRegisterTests(unittest.TestCase):
 
 
     def test_monthly_line_normalizes_superscript_unit_powers_without_merging_dimensions(self):
+        cubic_report = qr.create_monthly_report(
+            self.contract_id, "2026-03", "КС-2-CUBIC-UNIT-EQUIVALENT", self.ks2_doc_1
+        )
+        qr.add_monthly_line(
+            cubic_report, self.item_id, "5", self.ks2_doc_1, "строка 19",
+            "Устройство бетонной подготовки — 5 м³", source_unit="м³",
+        )
         square_item = qr.add_contract_item(
             self.contract_id, "1.2", "Устройство гидроизоляции",
             "м²", "100", self.contract_doc, "таблица 2, строка 5",
