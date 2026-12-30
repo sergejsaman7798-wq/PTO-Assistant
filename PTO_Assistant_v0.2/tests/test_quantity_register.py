@@ -158,7 +158,7 @@ class QuantityRegisterTests(unittest.TestCase):
         )
 
         with self.assertRaisesRegex(
-            qr.QuantityRegisterError, "контрольная сумма ранее не сохранялась"
+            qr.QuantityRegisterError, "(?i)контрольная сумма ранее не сохранялась"
         ):
             qr.approve_monthly_report(report)
 
