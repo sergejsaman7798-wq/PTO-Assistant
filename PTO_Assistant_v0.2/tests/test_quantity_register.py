@@ -141,6 +141,45 @@ class QuantityRegisterTests(unittest.TestCase):
         report_row = next(row for row in register["reports"] if row["id"] == report)
         self.assertEqual(report_row["status"], "draft")
 
+    def test_legacy_source_requires_review_then_can_be_approved(self):
+        path = db.FILES_DIR / "legacy-ks2.pdf"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"legacy KS-2 source without stored checksum")
+        legacy_document_id = db.add_document(
+            self.project_id, path.name, path, category="Исходный документ"
+        )
+        report = qr.create_monthly_report(
+            self.contract_id, "2026-07", "КС-2-LEGACY-BASELINE", legacy_document_id
+        )
+        qr.add_monthly_line(
+            report, self.item_id, "5", legacy_document_id,
+            "таблица 1, строка 10", "Объём из старого документа — 5 м3",
+            source_unit="м3",
+        )
+
+        with self.assertRaisesRegex(
+            qr.QuantityRegisterError, "контрольная сумма ранее не сохранялась"
+        ):
+            qr.approve_monthly_report(report)
+
+        register = qr.get_contract_register(self.contract_id)
+        report_row = next(row for row in register["reports"] if row["id"] == report)
+        self.assertEqual(report_row["status"], "draft")
+        with db.connect() as con:
+            stored = con.execute(
+                "SELECT sha256, file_size FROM documents WHERE id=?",
+                (legacy_document_id,),
+            ).fetchone()
+        self.assertTrue(stored["sha256"])
+        self.assertEqual(stored["file_size"], path.stat().st_size)
+
+        # The engineer has reviewed the original; the newly stored baseline
+        # can now be checked and the report can be approved.
+        qr.approve_monthly_report(report)
+        register = qr.get_contract_register(self.contract_id)
+        report_row = next(row for row in register["reports"] if row["id"] == report)
+        self.assertEqual(report_row["status"], "approved")
+
     def test_only_approved_reports_count_in_cumulative_quantity(self):
         jan = qr.create_monthly_report(
             self.contract_id, "2026-01", "КС-2-01", self.ks2_doc_1
