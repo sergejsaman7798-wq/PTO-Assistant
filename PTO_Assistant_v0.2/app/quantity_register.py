@@ -376,6 +376,9 @@ def add_monthly_lines(report_id, lines):
 def approve_monthly_report(report_id):
     """Подтверждает отчёт; в накопительный итог попадут его строки целиком."""
     ensure_schema()
+
+    # Read and close the database connection before document verification.
+    # Legacy verification may need to persist a newly established hash baseline.
     with db.connect() as con:
         report = con.execute(
             "SELECT status, source_document_id FROM quantity_monthly_reports WHERE id=?",
@@ -391,21 +394,43 @@ def approve_monthly_report(report_id):
         ).fetchone()[0]
         if count == 0:
             raise QuantityRegisterError("Нельзя подтвердить пустой отчёт без строк объёмов.")
+        source_document_id = report["source_document_id"]
 
-        # Recheck the bound source at the approval boundary. It may have been
-        # changed or removed after rows were imported or entered manually.
-        # This verifies file presence/hash/size only; scanned or unsupported
-        # formats do not need to be text-extracted to approve a reviewed report.
-        from . import document_processing
-        try:
-            document_processing.verify_stored_document(report["source_document_id"])
-        except document_processing.DocumentProcessingError as exc:
+    # Recheck the bound source at the approval boundary. It may have been
+    # changed or removed after rows were imported or entered manually.
+    # This verifies file presence/hash/size only; scanned or unsupported
+    # formats do not need to be text-extracted to approve a reviewed report.
+    from . import document_processing
+    try:
+        document_processing.verify_stored_document(source_document_id)
+    except document_processing.DocumentProcessingError as exc:
+        raise QuantityRegisterError(
+            "Нельзя утвердить отчёт: исходный файл КС-2 не прошёл проверку "
+            "целостности. Исправь или восстанови исходный документ и повтори "
+            "проверку.\\n" + str(exc)
+        ) from exc
+
+    # Recheck state after the filesystem operation so a concurrent UI action
+    # cannot approve an already rejected or otherwise changed report.
+    with db.connect() as con:
+        current = con.execute(
+            "SELECT status, source_document_id FROM quantity_monthly_reports WHERE id=?",
+            (report_id,),
+        ).fetchone()
+        if current is None or current["status"] != "draft":
             raise QuantityRegisterError(
-                "Нельзя утвердить отчёт: исходный файл КС-2 не прошёл проверку "
-                "целостности. Исправь или восстанови исходный документ и повтори "
-                "проверку.\n" + str(exc)
-            ) from exc
-
+                "Статус отчёта изменился во время проверки. Обнови реестр и повтори операцию."
+            )
+        if current["source_document_id"] != source_document_id:
+            raise QuantityRegisterError(
+                "Исходный документ отчёта изменился во время проверки. Обнови реестр."
+            )
+        count = con.execute(
+            "SELECT COUNT(*) FROM quantity_monthly_lines WHERE report_id=?",
+            (report_id,),
+        ).fetchone()[0]
+        if count == 0:
+            raise QuantityRegisterError("Нельзя подтвердить пустой отчёт без строк объёмов.")
         con.execute(
             "UPDATE quantity_monthly_reports SET status='approved', approved_at=? WHERE id=?",
             (_now(), report_id),
