@@ -108,5 +108,12 @@ class ContractParserTests(unittest.TestCase):
         self.assertEqual(rows[0]["item_code"], "")
 
 
+    def test_non_ascii_digits_are_not_accepted_in_contract_item_codes(self):
+        rows = contract_parser.parse_contract_segments(
+            [{"locator": "таблица 1", "text": "１.２ | Бетонная подготовка | м3 | 15"}], 9
+        )
+        self.assertEqual(rows[0]["item_code"], "")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -7,7 +7,7 @@ from .ks2_parser import parse_quantity
 import re
 
 
-_CODE_RE = re.compile(r"^(?:\d+(?:[./-]\d+)+|[A-Za-zА-Яа-яЁё]+[-/]\d+(?:[./-]\d+)*)$")
+_CODE_RE = re.compile(r"^(?:[0-9]+(?:[./-][0-9]+)+|[A-Za-zА-Яа-яЁё]+[-/][0-9]+(?:[./-][0-9]+)*)$")
 
 
 def _norm(value):

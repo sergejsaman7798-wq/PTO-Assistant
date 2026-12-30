@@ -170,6 +170,19 @@ class KS2ParserTests(unittest.TestCase):
         self.assertIsNone(ks2_parser.parse_quantity("0"))
         self.assertIsNone(ks2_parser.parse_quantity("-1"))
 
+    def test_number_parser_rejects_non_ascii_digits(self):
+        for value in ("１２３", "١٢٣", "１２３.４", "1٢3"):
+            with self.subTest(value=value):
+                self.assertIsNone(ks2_parser.parse_quantity(value))
+
+    def test_number_parser_rejects_non_ascii_digits_in_item_codes(self):
+        for code in ("１.２", "١.٢"):
+            with self.subTest(code=code):
+                rows = ks2_parser.parse_ks2_segments(
+                    [{"locator": "строка 4", "text": f"{code} | Бетон | м3 | 15"}], 3
+                )
+                self.assertEqual(rows[0]["item_code"], "")
+
     def test_number_parser_preserves_large_decimal_precision(self):
         value = "12345678901234567890123456789.12345678901234567890123456789"
         self.assertEqual(ks2_parser.parse_quantity(value), value)
