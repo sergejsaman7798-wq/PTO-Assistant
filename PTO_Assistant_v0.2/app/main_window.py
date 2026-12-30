@@ -1226,7 +1226,7 @@ class MainWindow(QMainWindow):
             except document_processing.DocumentProcessingError as exc:
                 QMessageBox.warning(
                     dlg, "Источник КС-2 не прошёл проверку",
-                    f"Ручной объём не добавлен. Не удалось подтвердить целостность исходного файла:\\n{exc}",
+                    f"Ручной объём не добавлен. Не удалось подтвердить целостность исходного файла:\n{exc}",
                 )
                 return
             confirm = QMessageBox.question(
