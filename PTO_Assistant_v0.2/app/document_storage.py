@@ -196,14 +196,9 @@ def store_revision(project_id, base_document_id, source_path, target_dir):
             f"Ожидается файл {expected_extension or 'того же формата'}."
         )
 
-    file_hash = calculate_sha256(source)
-    duplicate = _find_duplicate_including_legacy(project_id, file_hash)
-    if duplicate:
-        raise DuplicateDocumentError(duplicate)
-
-    # A revision must never be attached to a base file that has changed in
-    # storage since its recorded checksum. Legacy bases without a checksum
-    # require the same one-time engineer review as other stored documents.
+    # Verify the selected base before duplicate detection: that detector can
+    # backfill hashes for legacy files, which must not bypass the engineer's
+    # one-time review warning.
     from . import document_processing
     try:
         document_processing.verify_stored_document(base_document_id)
@@ -212,6 +207,12 @@ def store_revision(project_id, base_document_id, source_path, target_dir):
             "Нельзя создать новую редакцию: исходный документ не прошёл проверку "
             "целостности. Проверь или восстанови исходный файл.\\n" + str(exc)
         ) from exc
+
+    file_hash = calculate_sha256(source)
+    duplicate = _find_duplicate_including_legacy(project_id, file_hash)
+    if duplicate:
+        raise DuplicateDocumentError(duplicate)
+
 
     root_id = base["version_of_id"] or base["id"]
     versions = db.list_document_versions(root_id)
