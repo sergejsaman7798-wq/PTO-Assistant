@@ -612,10 +612,10 @@ class VersionAndBackupTests(unittest.TestCase):
             restored_reports[rejected_report_id]["source_document_id"], second["id"]
         )
         self.assertEqual(
-            restored_reports[draft_report_id]["lines"][0]["quantity"], "5"
+            qr.list_monthly_lines(draft_report_id)[0]["quantity"], "5"
         )
         self.assertEqual(
-            restored_reports[rejected_report_id]["lines"][0]["quantity"], "7"
+            qr.list_monthly_lines(rejected_report_id)[0]["quantity"], "7"
         )
         self.assertEqual(
             restored_register["items"][0]["approved_quantity"], "12"
