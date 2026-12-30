@@ -114,6 +114,20 @@ class KS2DuplicateDetectorTests(unittest.TestCase):
                 with self.assertRaisesRegex(DocumentProcessingError, "ID 43"):
                     ks2_duplicate_detector.find_logical_duplicates(1, source)
 
+    def test_logical_duplicate_check_fails_for_unsupported_source_format(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            source = Path(temp_dir) / "incoming.bin"
+            source.write_bytes(b"ordinary attachment")
+            with patch.object(
+                ks2_duplicate_detector.document_processing,
+                "supports_text_extraction",
+                return_value=False,
+            ):
+                with self.assertRaisesRegex(
+                    DocumentProcessingError, "не поддерживает извлечение текста"
+                ):
+                    ks2_duplicate_detector.find_logical_duplicates(1, source)
+
     def test_logical_duplicate_check_fails_when_source_cannot_be_read(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             source = Path(temp_dir) / "incoming.pdf"

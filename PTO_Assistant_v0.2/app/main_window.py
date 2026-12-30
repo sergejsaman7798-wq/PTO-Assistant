@@ -1968,9 +1968,16 @@ class MainWindow(QMainWindow):
             try:
                 # A logical KS-2 duplicate can have another filename or PDF
                 # metadata. Warn only; the engineer chooses existing or separate.
-                logical_duplicates = ks2_duplicate_detector.find_logical_duplicates(
-                    self.current_project_id, src
-                )
+                # Unsupported attachments remain storable after the explicit
+                # confirmation above, but they cannot be used for text-based
+                # duplicate detection. Monthly KS-2 registration still fails
+                # closed and asks for a manual duplicate check.
+                if document_processing.supports_text_extraction(src):
+                    logical_duplicates = ks2_duplicate_detector.find_logical_duplicates(
+                        self.current_project_id, src
+                    )
+                else:
+                    logical_duplicates = []
                 if logical_duplicates:
                     labels = [
                         f"{row['original_name']} (ID {row['id']})"

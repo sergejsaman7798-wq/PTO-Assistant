@@ -52,7 +52,10 @@ def find_logical_duplicates(project_id, source_path):
             f"Исходный документ для проверки повторов не найден: {source}"
         )
     if not document_processing.supports_text_extraction(source):
-        return []
+        raise document_processing.DocumentProcessingError(
+            f"Формат исходного документа не поддерживает извлечение текста: {source.suffix or 'без расширения'}. "
+            "Автоматическая проверка повторов КС-2 невозможна; требуется ручная проверка."
+        )
     try:
         source_segments = document_processing.extract_document(source)
     except Exception as exc:
