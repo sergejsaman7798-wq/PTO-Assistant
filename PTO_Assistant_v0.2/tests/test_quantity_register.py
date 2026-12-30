@@ -1,4 +1,5 @@
 import sys
+import hashlib
 import tempfile
 import unittest
 from pathlib import Path
@@ -36,8 +37,13 @@ class QuantityRegisterTests(unittest.TestCase):
         self.temp.cleanup()
 
     def add_document(self, name):
+        path = db.FILES_DIR / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        content = f"test source: {name}".encode("utf-8")
+        path.write_bytes(content)
         return db.add_document(
-            self.project_id, name, db.FILES_DIR / name, category="Исходный документ"
+            self.project_id, name, path, category="Исходный документ",
+            sha256=hashlib.sha256(content).hexdigest(), file_size=len(content),
         )
 
     def test_large_decimal_quantities_are_not_rounded_in_cumulative_register(self):
@@ -94,6 +100,46 @@ class QuantityRegisterTests(unittest.TestCase):
                     )
         reports = qr.get_contract_register(self.contract_id)["reports"]
         self.assertEqual(reports, [])
+
+    def test_approval_rejects_modified_source_document_and_keeps_report_draft(self):
+        report = qr.create_monthly_report(
+            self.contract_id, "2026-05", "КС-2-MODIFIED-SOURCE", self.ks2_doc_1
+        )
+        qr.add_monthly_line(
+            report, self.item_id, "12", self.ks2_doc_1,
+            "таблица 1, строка 8", "Проверенный объём — 12 м3",
+            source_unit="м3",
+        )
+        source_path = db.FILES_DIR / "ks2-2026-01.pdf"
+        source_path.write_bytes(b"modified after import")
+
+        with self.assertRaisesRegex(qr.QuantityRegisterError, "не прошёл проверку целостности"):
+            qr.approve_monthly_report(report)
+
+        register = qr.get_contract_register(self.contract_id)
+        report_row = next(row for row in register["reports"] if row["id"] == report)
+        item_row = next(row for row in register["items"] if row["item_id"] == self.item_id)
+        self.assertEqual(report_row["status"], "draft")
+        self.assertEqual(item_row["approved_quantity"], "0")
+        self.assertEqual(item_row["draft_quantity"], "12")
+
+    def test_approval_rejects_missing_source_document_and_keeps_report_draft(self):
+        report = qr.create_monthly_report(
+            self.contract_id, "2026-06", "КС-2-MISSING-SOURCE", self.ks2_doc_2
+        )
+        qr.add_monthly_line(
+            report, self.item_id, "8", self.ks2_doc_2,
+            "таблица 1, строка 9", "Проверенный объём — 8 м3",
+            source_unit="м3",
+        )
+        (db.FILES_DIR / "ks2-2026-02.pdf").unlink()
+
+        with self.assertRaisesRegex(qr.QuantityRegisterError, "не прошёл проверку целостности"):
+            qr.approve_monthly_report(report)
+
+        register = qr.get_contract_register(self.contract_id)
+        report_row = next(row for row in register["reports"] if row["id"] == report)
+        self.assertEqual(report_row["status"], "draft")
 
     def test_only_approved_reports_count_in_cumulative_quantity(self):
         jan = qr.create_monthly_report(
