@@ -1121,11 +1121,12 @@ class MainWindow(QMainWindow):
             except Exception:
                 logical_duplicates = []
             if logical_duplicates:
-                duplicate_ids = {row["id"] for row in logical_duplicates}
+                duplicate_ids = {row["id"] for row in logical_duplicates if row["id"] != source_id}
+                candidate_source_ids = duplicate_ids | {source_id}
                 existing_reports = quantity_register.get_contract_register(contract_id)["reports"]
                 related_reports = [
                     report for report in existing_reports
-                    if report.get("source_document_id") in duplicate_ids
+                    if report.get("source_document_id") in candidate_source_ids
                 ]
                 if related_reports:
                     report_lines = [
@@ -1135,10 +1136,10 @@ class MainWindow(QMainWindow):
                     ]
                     answer = QMessageBox.warning(
                         dlg, "Возможный повторный КС-2",
-                        "Содержимое выбранного файла совпадает с другим сохранённым документом, "
-                        "который уже закреплён за месячным отчётом этого договора. "
-                        "Это может привести к повторному учёту одного и того же акта. "
-                        "Проверь, не является ли файл копией уже учтённого КС-2.\n\n"
+                        "Выбранный документ или его копия с идентичным извлечённым содержимым "
+                        "уже закреплён за месячным отчётом этого договора. "
+                        "Повторное использование может привести к двойному учёту одного акта. "
+                        "Проверь, не зарегистрирован ли этот КС-2 ранее.\n\n"
                         + "\n".join(report_lines)
                         + "\n\nПродолжить создание отчёта только после проверки?",
                         QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
