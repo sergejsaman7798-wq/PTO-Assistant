@@ -380,6 +380,31 @@ class QuantityRegisterTests(unittest.TestCase):
         register = qr.get_contract_register(self.contract_id)
         self.assertEqual(len(register["items"]), 1)
 
+    def test_contract_item_code_rejects_unicode_compatibility_duplicate(self):
+        qr.add_contract_item(
+            self.contract_id, "２.１", "Первая позиция", "м3", "10",
+            self.contract_doc, "таблица 3, строка 1", "Первая позиция — 10 м3",
+        )
+        with self.assertRaisesRegex(qr.QuantityRegisterError, "с учётом Unicode-форм"):
+            qr.add_contract_item(
+                self.contract_id, "2.1", "Та же позиция", "м3", "5",
+                self.contract_doc, "таблица 3, строка 2", "Повторная позиция — 5 м3",
+            )
+        items = qr.get_contract_register(self.contract_id)["items"]
+        self.assertEqual(len(items), 2)  # Original fixture item plus one new item.
+        self.assertEqual(items[-1]["item_code"], "２.１")
+
+    def test_contract_item_code_rejects_whitespace_variant(self):
+        qr.add_contract_item(
+            self.contract_id, "2. 1", "Первая позиция", "м3", "10",
+            self.contract_doc, "таблица 3, строка 1", "Первая позиция — 10 м3",
+        )
+        with self.assertRaisesRegex(qr.QuantityRegisterError, "с учётом Unicode-форм"):
+            qr.add_contract_item(
+                self.contract_id, "2.  1", "Та же позиция", "м3", "5",
+                self.contract_doc, "таблица 3, строка 2", "Повторная позиция — 5 м3",
+            )
+
     def test_contract_batch_rolls_back_when_later_item_has_invalid_quantity(self):
         items = [
             {
