@@ -5,7 +5,7 @@
 содержать ссылку на исходный документ и место в нём.
 """
 from datetime import datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, localcontext
 import unicodedata
 import re
 import sqlite3
@@ -25,6 +25,14 @@ def _now():
     return datetime.now().isoformat(timespec="seconds")
 
 
+def _decimal_text(number):
+    """Форматирует Decimal без округления контекстом по умолчанию."""
+    result = format(number, "f")
+    if "." in result:
+        result = result.rstrip("0").rstrip(".")
+    return result or "0"
+
+
 def _quantity(value, field_name="Количество"):
     try:
         number = Decimal(str(value).replace(",", "."))
@@ -32,7 +40,7 @@ def _quantity(value, field_name="Количество"):
         raise QuantityRegisterError(f"{field_name}: укажи корректное число.")
     if not number.is_finite() or number <= 0:
         raise QuantityRegisterError(f"{field_name}: значение должно быть больше нуля.")
-    return format(number.normalize(), "f")
+    return _decimal_text(number)
 
 
 def _required(value, label):
@@ -413,25 +421,36 @@ def get_contract_register(contract_id):
                    WHERE r.contract_id=? AND l.contract_item_id=?""",
                 (contract_id, item["id"]),
             ).fetchall()
-            approved = sum(
-                (Decimal(row["quantity"]) for row in lines if row["status"] == "approved"),
-                Decimal("0"),
-            )
-            draft = sum(
-                (Decimal(row["quantity"]) for row in lines if row["status"] == "draft"),
-                Decimal("0"),
-            )
             planned = Decimal(item["contract_quantity"])
-            remaining = planned - approved
+            approved_values = [
+                Decimal(row["quantity"]) for row in lines
+                if row["status"] == "approved"
+            ]
+            draft_values = [
+                Decimal(row["quantity"]) for row in lines
+                if row["status"] == "draft"
+            ]
+            # Decimal arithmetic uses the active context (28 digits by default).
+            # Size it to the full exponent span so sums and the remaining balance
+            # never silently round valid source quantities.
+            operands = [planned, *approved_values, *draft_values]
+            max_adjusted = max((value.adjusted() for value in operands), default=0)
+            min_exponent = min((value.as_tuple().exponent for value in operands), default=0)
+            precision = max(28, max_adjusted - min_exponent + len(str(len(operands))) + 2)
+            with localcontext() as context:
+                context.prec = precision
+                approved = sum(approved_values, Decimal("0"))
+                draft = sum(draft_values, Decimal("0"))
+                remaining = planned - approved
             rows.append({
                 "item_id": item["id"],
                 "item_code": item["item_code"],
                 "description": item["description"],
                 "unit": item["unit"],
-                "contract_quantity": format(planned.normalize(), "f"),
-                "approved_quantity": format(approved.normalize(), "f"),
-                "draft_quantity": format(draft.normalize(), "f"),
-                "remaining_quantity": format(remaining.normalize(), "f"),
+                "contract_quantity": _decimal_text(planned),
+                "approved_quantity": _decimal_text(approved),
+                "draft_quantity": _decimal_text(draft),
+                "remaining_quantity": _decimal_text(remaining),
                 "over_contract": approved > planned,
                 "source_document_id": item["source_document_id"],
                 "source_locator": item["source_locator"],
