@@ -104,6 +104,16 @@ class KS2ParserTests(unittest.TestCase):
         self.assertIsNone(rows[0]["suggested_item_id"])
         self.assertEqual(rows[0]["match"], "unit_mismatch")
 
+    def test_square_and_cubic_units_are_not_treated_as_equal(self):
+        items = [{"item_id": 9, "item_code": "1.2", "description": "Площадь",
+                  "unit": "м²"}]
+        rows = ks2_parser.parse_ks2_segments(
+            [{"locator": "строка 4", "text": "1.2 | Площадь | м³ | 15"}],
+            3, items
+        )
+        self.assertIsNone(rows[0]["suggested_item_id"])
+        self.assertEqual(rows[0]["match"], "unit_mismatch")
+
     def test_different_nonempty_code_does_not_fall_back_to_description_match(self):
         items = [{
             "item_id": 41, "item_code": "1.2", 
