@@ -51,7 +51,7 @@ class CorrespondenceRegisterTests(unittest.TestCase):
         with self.assertRaisesRegex(cr.CorrespondenceError, "формат ГГГГ-ММ-ДД"):
             cr.add_entry(
                 record_id, "outgoing", "Письмо с некорректной датой",
-                document_id=self.outgoing_doc, entry_date="2026-１２-２０",
+                document_id=self.outgoing_doc, document_date="2026-１２-２０",
             )
         self.assertEqual(cr.get_correspondence(record_id)["entries"], [])
 
