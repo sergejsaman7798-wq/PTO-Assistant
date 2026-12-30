@@ -47,12 +47,18 @@ def fingerprint_ks2_segments(segments, filename=""):
 def find_logical_duplicates(project_id, source_path):
     """Находит документы объекта с тем же извлечённым содержимым КС-2."""
     source = Path(source_path)
-    if not source.is_file() or not document_processing.supports_text_extraction(source):
+    if not source.is_file():
+        raise document_processing.DocumentProcessingError(
+            f"Исходный документ для проверки повторов не найден: {source}"
+        )
+    if not document_processing.supports_text_extraction(source):
         return []
     try:
         source_segments = document_processing.extract_document(source)
-    except Exception:
-        return []
+    except Exception as exc:
+        raise document_processing.DocumentProcessingError(
+            f"Не удалось прочитать исходный документ для проверки повторов: {exc}"
+        ) from exc
     fingerprint = fingerprint_ks2_segments(source_segments, source.name)
     if not fingerprint:
         return []
@@ -60,14 +66,22 @@ def find_logical_duplicates(project_id, source_path):
     matches = []
     for row in db.list_documents(project_id):
         stored = Path(row["stored_path"])
-        if not stored.is_file() or not document_processing.supports_text_extraction(stored):
+        if not stored.is_file():
+            raise document_processing.DocumentProcessingError(
+                f"Не найден сохранённый документ объекта (ID {row['id']}): {stored}. "
+                "Автоматическая проверка повторов не может считаться полной."
+            )
+        if not document_processing.supports_text_extraction(stored):
             continue
+        # Stored content is trusted only after its checksum and size have
+        # been verified against the document record. Integrity/read errors
+        # must reach the UI so the engineer is asked to perform a manual check.
         try:
-            # Stored content is trusted only after its checksum and size have
-            # been verified against the document record.
             segments = document_processing.extract_stored_document(row["id"])
-        except Exception:
-            continue
+        except Exception as exc:
+            raise document_processing.DocumentProcessingError(
+                f"Не удалось проверить сохранённый документ ID {row['id']}: {exc}"
+            ) from exc
         existing_fingerprint = fingerprint_ks2_segments(
             segments, row["original_name"]
         )
