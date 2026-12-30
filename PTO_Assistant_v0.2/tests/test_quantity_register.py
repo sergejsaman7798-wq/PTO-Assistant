@@ -300,6 +300,25 @@ class QuantityRegisterTests(unittest.TestCase):
             )
 
 
+    def test_duplicate_source_locator_normalizes_unicode_compatibility_forms(self):
+        first = qr.create_monthly_report(
+            self.contract_id, "2026-03", "КС-2-LOCATOR-NFKC-1", self.ks2_doc_1
+        )
+        qr.add_monthly_line(
+            first, self.item_id, "10", self.ks2_doc_1, "таблица 1, строка １２",
+            "Первая запись — 10 м3", source_unit="м3",
+        )
+        second = qr.create_monthly_report(
+            self.contract_id, "2026-04", "КС-2-LOCATOR-NFKC-2", self.ks2_doc_1
+        )
+        with self.assertRaisesRegex(qr.DuplicateQuantityLineError, "уже учтена"):
+            qr.add_monthly_line(
+                second, self.item_id, "10", self.ks2_doc_1, "таблица 1, строка 12",
+                "Повтор той же исходной строки", source_unit="м3",
+            )
+        self.assertEqual(qr.list_monthly_lines(second), [])
+
+
     def test_batch_import_rolls_back_every_line_when_one_line_is_invalid(self):
         report = qr.create_monthly_report(
             self.contract_id, "2026-04", "КС-2-ATOMIC-INVALID", self.ks2_doc_1
