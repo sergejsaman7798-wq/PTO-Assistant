@@ -8,8 +8,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from PySide6.QtWidgets import QApplication, QGraphicsRectItem
+from PySide6.QtWidgets import QApplication, QGraphicsRectItem, QGraphicsPolygonItem
 from PySide6.QtGui import QPixmap
+from PySide6.QtCore import QPointF
 from app.drawing_viewer import DrawingCanvas
 
 
@@ -52,6 +53,48 @@ class DrawingCanvasGeometryOverlayTests(unittest.TestCase):
         overlays = [item for item in self.canvas.scene().items() if isinstance(item, QGraphicsRectItem)]
         self.assertEqual(len(overlays), 1)
         self.assertEqual(overlays[0].pen().color().name(), "#55a7e8")
+
+    def test_polygon_selection_closes_and_uses_normalized_coordinates(self):
+        self.canvas.set_page(self.pixmap)
+        self.canvas.set_mode("polygon")
+        self.canvas._points = [QPointF(100, 100), QPointF(800, 120), QPointF(700, 600), QPointF(120, 650)]
+        ok, message = self.canvas.finish_polygon()
+        self.assertTrue(ok, message)
+        selected = self.canvas.selected_region()
+        self.assertEqual(selected["geometry_type"], "polygon")
+        self.assertEqual(len(selected["points"]), 4)
+        self.assertAlmostEqual(selected["points"][0][0], .1)
+        self.assertIn("замк", message.lower())
+
+    def test_polygon_rejects_self_intersection_and_keeps_editable_points(self):
+        self.canvas.set_page(self.pixmap)
+        self.canvas.set_mode("polygon")
+        self.canvas._points = [QPointF(100, 100), QPointF(800, 600), QPointF(100, 600), QPointF(800, 100)]
+        ok, message = self.canvas.finish_polygon()
+        self.assertFalse(ok)
+        self.assertIn("пересекает", message.lower())
+        self.assertIsNone(self.canvas.selected_region())
+        self.assertEqual(len(self.canvas._points), 4)
+
+    def test_polygon_vertex_undo_and_redo(self):
+        self.canvas.set_page(self.pixmap)
+        self.canvas.set_mode("polygon")
+        self.canvas._points = [QPointF(100, 100), QPointF(800, 100), QPointF(800, 600), QPointF(100, 600)]
+        self.canvas._selected_vertex = 1
+        self.assertTrue(self.canvas.add_vertex())
+        self.assertEqual(len(self.canvas._points), 5)
+        self.canvas.undo()
+        self.assertEqual(len(self.canvas._points), 4)
+        self.canvas.redo()
+        self.assertEqual(len(self.canvas._points), 5)
+
+    def test_saved_polygon_is_rendered_as_polygon_overlay(self):
+        saved = [{"geometry_type": "polygon", "points": [(0.1, 0.1), (0.8, 0.1), (0.7, 0.7), (0.1, 0.8)],
+                  "x": .1, "y": .1, "width": .7, "height": .7}]
+        self.canvas.set_page(self.pixmap, saved)
+        overlays = [item for item in self.canvas.scene().items() if isinstance(item, QGraphicsPolygonItem)]
+        self.assertEqual(len(overlays), 1)
+        self.assertEqual(overlays[0].pen().color().name(), "#159b75")
 
 
 if __name__ == "__main__":
