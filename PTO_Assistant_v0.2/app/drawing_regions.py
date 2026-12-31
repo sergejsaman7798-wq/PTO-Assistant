@@ -26,7 +26,10 @@ def _finite(value, field):
     return number
 
 
-def _require_pdf(con, document_id):
+DRAWING_IMAGE_FORMATS = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"}
+
+
+def _require_drawing(con, document_id):
     from pathlib import Path
     row = con.execute(
         "SELECT id, original_name, file_extension FROM documents WHERE id=?",
@@ -35,8 +38,11 @@ def _require_pdf(con, document_id):
     if row is None:
         raise DrawingRegionError("Документ не найден.")
     extension = str(row["file_extension"] or Path(row["original_name"]).suffix).lower()
-    if extension != ".pdf":
-        raise DrawingRegionError("Выделенные области пока можно сохранять только для PDF.")
+    if extension != ".pdf" and extension not in DRAWING_IMAGE_FORMATS:
+        raise DrawingRegionError(
+            "Области можно сохранять для PDF и растровых сканов "
+            "(PNG, JPG, TIFF, BMP). DWG пока не поддерживается."
+        )
     return row
 
 
@@ -57,7 +63,7 @@ def add_region(document_id, page_number, x, y, width, height, page_width, page_h
     if len(label) > 200:
         raise DrawingRegionError("Название области не должно превышать 200 символов.")
     with db.connect() as con:
-        _require_pdf(con, document_id)
+        _require_drawing(con, document_id)
         cur = con.execute(
             """INSERT INTO drawing_regions(
                 document_id,page_number,x,y,width,height,page_width,page_height,label,created_at
@@ -73,7 +79,7 @@ def list_regions(document_id, page_number=None):
     if page_number is not None:
         page_number = _positive_id(page_number, "страницы")
     with db.connect() as con:
-        _require_pdf(con, document_id)
+        _require_drawing(con, document_id)
         if page_number is None:
             rows = con.execute(
                 "SELECT * FROM drawing_regions WHERE document_id=? ORDER BY page_number,id",
@@ -91,7 +97,7 @@ def delete_region(region_id, document_id):
     region_id = _positive_id(region_id, "области")
     document_id = _positive_id(document_id, "документа")
     with db.connect() as con:
-        _require_pdf(con, document_id)
+        _require_drawing(con, document_id)
         cur = con.execute(
             "DELETE FROM drawing_regions WHERE id=? AND document_id=?",
             (region_id,document_id),

@@ -2323,10 +2323,10 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "Не удалось проанализировать PDF", str(exc))
 
     def open_selected_drawing_viewer(self):
-        """Открывает выбранный PDF для просмотра и сохранения выделенных областей."""
+        """Открывает PDF или растровый скан для выделения областей."""
         row = self.doc_table.currentRow()
         if row < 0:
-            QMessageBox.information(self, "Просмотр чертежа", "Сначала выбери PDF-чертёж в таблице документов.")
+            QMessageBox.information(self, "Просмотр чертежа", "Сначала выбери PDF или растровый скан в таблице документов.")
             return
         item = self.doc_table.item(row, 0)
         document_id = item.data(Qt.UserRole) if item else None

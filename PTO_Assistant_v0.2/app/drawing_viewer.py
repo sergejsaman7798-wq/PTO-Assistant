@@ -127,18 +127,30 @@ class DrawingViewerDialog(QDialog):
         super().__init__(parent)
         self.document_id = int(document_id)
         self.pdf = None
+        self.image = None
         self.page_index = 0
         self.page_width = 0.0
         self.page_height = 0.0
         path = document_processing.verify_stored_document(self.document_id)
-        if Path(path).suffix.lower() != ".pdf":
-            raise ValueError("Просмотр листов доступен только для PDF.")
+        extension = Path(path).suffix.lower()
         try:
-            import pypdfium2 as pdfium
-            self.pdf = pdfium.PdfDocument(str(path))
-            self.page_count = len(self.pdf)
-            if self.page_count < 1:
-                raise ValueError("PDF не содержит страниц.")
+            if extension == ".pdf":
+                import pypdfium2 as pdfium
+                self.pdf = pdfium.PdfDocument(str(path))
+                self.page_count = len(self.pdf)
+                if self.page_count < 1:
+                    raise ValueError("PDF не содержит страниц.")
+            elif extension in drawing_regions.DRAWING_IMAGE_FORMATS:
+                from PIL import Image
+                self.image = Image.open(path)
+                self.page_count = int(getattr(self.image, "n_frames", 1))
+                if self.page_count < 1:
+                    raise ValueError("Изображение не содержит страниц или кадров.")
+            else:
+                raise ValueError(
+                    "Просмотр доступен для PDF и растровых сканов "
+                    "(PNG, JPG, TIFF, BMP). DWG пока не поддерживается."
+                )
         except Exception:
             self._close_pdf()
             raise
@@ -204,27 +216,43 @@ class DrawingViewerDialog(QDialog):
         self.fit_button.clicked.connect(self.canvas.fit_page)
         self.save_button.clicked.connect(self.save_region)
         self.delete_button.clicked.connect(self.delete_region)
-        self.close_button.clicked.connect(self.accept)
+        self.close_button.clicked.connect(self.close)
         self.regions_table.itemSelectionChanged.connect(self._region_selected)
         self._refresh_regions_table()
 
     def _render_page(self, index):
-        page = self.pdf[index]
-        width, height = page.get_size()
-        if width <= 0 or height <= 0:
-            raise ValueError("У страницы PDF некорректные размеры.")
-        scale = min(1.5, 2400.0 / max(width, height))
-        bitmap = page.render(scale=scale)
-        with bitmap.to_pil() as image:
-            rgba = image.convert("RGBA")
-            try:
-                raw = rgba.tobytes("raw", "RGBA")
-                qimage = QImage(
-                    raw, rgba.width, rgba.height, rgba.width * 4,
-                    QImage.Format.Format_RGBA8888,
-                ).copy()
-            finally:
-                rgba.close()
+        if self.pdf is not None:
+            page = self.pdf[index]
+            width, height = page.get_size()
+            if width <= 0 or height <= 0:
+                raise ValueError("У страницы PDF некорректные размеры.")
+            scale = min(1.5, 2400.0 / max(width, height))
+            bitmap = page.render(scale=scale)
+            with bitmap.to_pil() as source_image:
+                rgba = source_image.convert("RGBA")
+                try:
+                    raw = rgba.tobytes("raw", "RGBA")
+                    qimage = QImage(
+                        raw, rgba.width, rgba.height, rgba.width * 4,
+                        QImage.Format.Format_RGBA8888,
+                    ).copy()
+                finally:
+                    rgba.close()
+        else:
+            if self.image is None:
+                raise ValueError("Источник изображения закрыт.")
+            self.image.seek(index)
+            with self.image.copy() as source_image:
+                rgba = source_image.convert("RGBA")
+                width, height = rgba.size
+                try:
+                    raw = rgba.tobytes("raw", "RGBA")
+                    qimage = QImage(
+                        raw, width, height, width * 4,
+                        QImage.Format.Format_RGBA8888,
+                    ).copy()
+                finally:
+                    rgba.close()
         return QPixmap.fromImage(qimage), float(width), float(height)
 
     def _load_page(self, index):
@@ -321,6 +349,12 @@ class DrawingViewerDialog(QDialog):
             except Exception:
                 pass
             self.pdf = None
+        if self.image is not None:
+            try:
+                self.image.close()
+            except Exception:
+                pass
+            self.image = None
 
     def closeEvent(self, event):
         self._close_pdf()

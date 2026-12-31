@@ -70,9 +70,26 @@ class DrawingRegionTests(unittest.TestCase):
                 self.document_id, 1, float("nan"), .1, .2, .2, 841, 594
             )
 
-    def test_rejects_non_pdf_documents(self):
-        with self.assertRaisesRegex(drawing_regions.DrawingRegionError, "только для PDF"):
+    def test_rejects_unsupported_dwg_documents(self):
+        with self.assertRaisesRegex(drawing_regions.DrawingRegionError, "DWG пока не поддерживается"):
             drawing_regions.add_region(self.dwg_id, 1, .1, .1, .2, .2, 841, 594)
+
+    def test_saves_regions_for_raster_scans(self):
+        image_path = self.pdf_path.parent / "scan.png"
+        image_path.write_bytes(b"PNG fixture")
+        image_id = db.add_document(
+            self.project_id, "scan.png", image_path,
+            file_extension=".png", file_size=image_path.stat().st_size,
+        )
+        region_id = drawing_regions.add_region(
+            image_id, 1, .1, .15, .4, .3, 2400, 1600, "Скан узла"
+        )
+        rows = drawing_regions.list_regions(image_id)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["id"], region_id)
+        self.assertEqual(rows[0]["label"], "Скан узла")
+        self.assertAlmostEqual(rows[0]["x"], .1)
+        self.assertEqual(rows[0]["page_width"], 2400)
 
     def test_delete_is_scoped_to_document(self):
         other = self.pdf_path.parent / "other.pdf"
