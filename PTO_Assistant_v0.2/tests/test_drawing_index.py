@@ -71,6 +71,24 @@ class DrawingIndexTests(unittest.TestCase):
             [p["facts"][0]["value"] for p in result["pages"]], ["АР-01", "АР-02"]
         )
 
+    def test_extracts_title_block_fields_from_separate_table_cells(self):
+        result = analyze_drawing_segments([{
+            "locator": "страница 7, таблица 1, строка 1",
+            "text": "Обозначение листа | КЖ-17 | Наименование листа | План перекрытий | Масштаб | 1:100 | Изм. | 2",
+        }])
+        facts = {(fact["type"], fact["value"]) for fact in result["pages"][0]["facts"]}
+        self.assertIn(("sheet_number", "КЖ-17"), facts)
+        self.assertIn(("title", "План перекрытий"), facts)
+        self.assertIn(("scale", "1:100"), facts)
+        self.assertIn(("revision", "2"), facts)
+
+    def test_table_header_without_values_does_not_create_facts(self):
+        result = analyze_drawing_segments([{
+            "locator": "страница 1, таблица 1, строка 1",
+            "text": "Обозначение листа | Наименование листа | Масштаб | Изм.",
+        }])
+        self.assertEqual(result["pages"][0]["facts"], [])
+
     def test_empty_input_is_rejected(self):
         with self.assertRaises(DrawingIndexError):
             analyze_drawing_segments([])

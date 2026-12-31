@@ -59,6 +59,46 @@ def _add_fact(facts, seen, kind, value, locator, evidence, confidence):
     facts.append(_fact(kind, value, locator, evidence, confidence))
 
 
+_TABLE_LABELS = {
+    "обозначение листа": "sheet_number",
+    "шифр листа": "sheet_number",
+    "номер листа": "sheet_number",
+    "наименование листа": "title",
+    "название листа": "title",
+    "наименование чертежа": "title",
+    "масштаб": "scale",
+    "изм": "revision",
+    "изменение": "revision",
+    "revision": "revision",
+}
+
+
+def _table_cell_facts(text):
+    """Извлекает только явные пары «подпись | значение» из строк таблиц."""
+    cells = [re.sub(r"\\s+", " ", cell).strip(" .:№") for cell in str(text).split("|")]
+    facts = []
+    for index in range(len(cells) - 1):
+        label = cells[index].casefold()
+        value = cells[index + 1].strip()
+        kind = _TABLE_LABELS.get(label)
+        if not kind or not value:
+            continue
+        if kind == "sheet_number" and not re.fullmatch(
+            r"[А-ЯA-Z0-9][А-ЯA-Z0-9./_-]{0,39}", value
+        ):
+            continue
+        if kind == "scale" and not re.fullmatch(
+            r"1\\s*:\\s*[0-9]+(?:\\s*[,./]\\s*[0-9]+)?", value
+        ):
+            continue
+        if kind == "revision" and not re.fullmatch(r"[0-9A-ZА-Я]{1,8}", value, re.I):
+            continue
+        if kind == "title" and len(value) < 3:
+            continue
+        facts.append((kind, value))
+    return facts
+
+
 def analyze_drawing_segments(segments):
     """Группирует PDF-фрагменты по страницам и извлекает явные реквизиты."""
     if not segments:
@@ -98,6 +138,10 @@ def analyze_drawing_segments(segments):
         for kind, pattern, confidence in patterns:
             for match in pattern.finditer(text):
                 value = match.group(1)
+                _add_fact(page["facts"], seen, kind, value, locator, text, confidence)
+        if "таблица" in locator.casefold():
+            for kind, value in _table_cell_facts(text):
+                confidence = "medium" if kind in {"sheet_number", "title"} else "high"
                 _add_fact(page["facts"], seen, kind, value, locator, text, confidence)
 
     result_pages = []
