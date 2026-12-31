@@ -7,6 +7,7 @@ import shutil
 import sys
 
 from . import database as db
+from . import document_storage
 from .ocr_table_extraction import rows_from_tesseract_data
 
 
@@ -15,6 +16,11 @@ class DocumentProcessingError(Exception):
 
 
 SUPPORTED_FORMATS = {".pdf", ".docx", ".xlsx", ".txt", ".csv", ".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"}
+
+
+def supports_text_extraction(path):
+    """Возвращает True, если формат поддерживается извлечением текста/OCR."""
+    return Path(path).suffix.lower() in SUPPORTED_FORMATS
 
 
 def _segment(locator, text):
@@ -249,10 +255,19 @@ def extract_document(path):
             try:
                 for sheet in workbook.worksheets:
                     for row_number, row in enumerate(sheet.iter_rows(values_only=True), 1):
-                        values = [str(value) for value in row if value is not None and str(value).strip()]
-                        item = _segment(f"лист «{sheet.title}», строка {row_number}", " | ".join(values))
-                        if item:
-                            result.append(item)
+                        # Keep empty cells between populated columns: contract and
+                        # estimate parsers rely on stable column positions. Trim only
+                        # trailing empty cells, which carry no tabular information.
+                        values = [str(value) if value is not None else "" for value in row]
+                        while values and not values[-1].strip():
+                            values.pop()
+                        if any(value.strip() for value in values):
+                            item = _segment(
+                                f"лист «{sheet.title}», строка {row_number}",
+                                " | ".join(values),
+                            )
+                            if item:
+                                result.append(item)
             finally:
                 workbook.close()
 
@@ -300,17 +315,92 @@ def extract_document(path):
     return result
 
 
+
+def verify_stored_document(document_id):
+    """Проверяет наличие и неизменность файла в хранилище без извлечения текста."""
+    with db.connect() as con:
+        row = con.execute(
+            "SELECT id, stored_path, original_name, sha256, file_size "
+            "FROM documents WHERE id=?",
+            (document_id,),
+        ).fetchone()
+    if row is None:
+        raise DocumentProcessingError("Документ не найден в выбранном объекте.")
+
+    stored_file = Path(row["stored_path"])
+    if not stored_file.is_file():
+        raise DocumentProcessingError(
+            f"Сохранённый файл «{row['original_name']}» не найден. Проверка не выполнена."
+        )
+    actual_size = stored_file.stat().st_size
+    if row["file_size"] is not None and actual_size != row["file_size"]:
+        raise DocumentProcessingError(
+            f"Размер файла «{row['original_name']}» не совпадает с базой данных. "
+            "Файл мог быть изменён или повреждён. Проверка не выполнена."
+        )
+
+    if not row["sha256"]:
+        # Older application versions did not persist a content hash. Establish
+        # a baseline once, but do not claim the legacy file is verified: the
+        # current bytes must first be compared by the engineer with the original.
+        actual_hash = document_storage.calculate_sha256(stored_file)
+        with db.connect() as con:
+            con.execute(
+                "UPDATE documents SET sha256=?, file_size=COALESCE(file_size, ?) "
+                "WHERE id=? AND sha256 IS NULL",
+                (actual_hash, actual_size, document_id),
+            )
+        raise DocumentProcessingError(
+            f"Контрольная сумма ранее не сохранялась для старого документа "
+            f"«{row['original_name']}». Текущий файл зарегистрирован как контрольный экземпляр, "
+            "но его неизменность за прошлый период подтвердить невозможно. "
+            "Сверь файл с исходным экземпляром; после проверки повтори операцию."
+        )
+
+    actual_hash = document_storage.calculate_sha256(stored_file)
+    if actual_hash.lower() != str(row["sha256"]).lower():
+        raise DocumentProcessingError(
+            f"Контрольная сумма файла «{row['original_name']}» не совпадает с базой данных. "
+            "Файл мог быть изменён или повреждён. Проверка не выполнена."
+        )
+    return stored_file
+
+
+def extract_stored_document(document_id):
+    """Извлекает документ из хранилища только после проверки его целостности."""
+    stored_file = verify_stored_document(document_id)
+    return extract_document(stored_file)
+
+
 def index_document(document_id):
     """Извлекает текст и атомарно заменяет локальный поисковый индекс документа."""
     with db.connect() as con:
         row = con.execute(
-            "SELECT id, stored_path, original_name FROM documents WHERE id=?",
+            "SELECT id, stored_path, original_name, sha256, file_size "
+            "FROM documents WHERE id=?",
             (document_id,),
         ).fetchone()
     if not row:
         raise DocumentProcessingError("Документ не найден в выбранном объекте.")
 
-    segments = extract_document(row["stored_path"])
+    stored_file = Path(row["stored_path"])
+    if not stored_file.is_file():
+        raise DocumentProcessingError(
+            "Сохранённый файл документа не найден. Индекс не изменён."
+        )
+    if row["sha256"]:
+        actual_hash = document_storage.calculate_sha256(stored_file)
+        if actual_hash.lower() != str(row["sha256"]).lower():
+            raise DocumentProcessingError(
+                "Контрольная сумма сохранённого файла не совпадает с базой данных. "
+                "Возможно, файл был изменён или повреждён. Индекс не изменён."
+            )
+    if row["file_size"] is not None and stored_file.stat().st_size != row["file_size"]:
+        raise DocumentProcessingError(
+            "Размер сохранённого файла не совпадает с базой данных. Индекс не изменён."
+        )
+
+    segments = extract_document(stored_file)
     with db.connect() as con:
         con.execute("DELETE FROM document_text WHERE document_id=?", (document_id,))
         con.executemany(
@@ -321,12 +411,17 @@ def index_document(document_id):
 
 
 def search_project_documents(project_id, query, limit=100):
-    """Ищет слова по индексированным фрагментам с указанием исходного файла и места."""
+    """Ищет только по актуальному индексу документов выбранного объекта."""
     terms = [term.strip() for term in str(query or "").split() if term.strip()]
     if not terms:
         return []
     maximum = max(1, min(int(limit), 500))
     with db.connect() as con:
+        documents = con.execute(
+            "SELECT id, stored_path, original_name, sha256, file_size "
+            "FROM documents WHERE project_id=? ORDER BY id",
+            (project_id,),
+        ).fetchall()
         rows = con.execute(
             """SELECT d.id AS document_id, d.original_name, t.locator, t.text
                FROM document_text t
@@ -335,6 +430,29 @@ def search_project_documents(project_id, query, limit=100):
                ORDER BY d.original_name, t.id""",
             (project_id,),
         ).fetchall()
+
+    # Не выдаём старые фрагменты, если сохранённый файл изменился или исчез.
+    # Для старых записей без SHA-256 сохраняем обратную совместимость.
+    for document in documents:
+        stored_file = Path(document["stored_path"])
+        if not stored_file.is_file():
+            raise DocumentProcessingError(
+                f"Файл «{document['original_name']}» не найден. "
+                "Поиск остановлен, чтобы не показывать устаревшие сведения."
+            )
+        if document["sha256"]:
+            actual_hash = document_storage.calculate_sha256(stored_file)
+            if actual_hash.lower() != str(document["sha256"]).lower():
+                raise DocumentProcessingError(
+                    f"Файл «{document['original_name']}» изменился после индексации. "
+                    "Повтори извлечение текста перед поиском."
+                )
+        if (document["file_size"] is not None
+                and stored_file.stat().st_size != document["file_size"]):
+            raise DocumentProcessingError(
+                f"Размер файла «{document['original_name']}» изменился после индексации. "
+                "Повтори извлечение текста перед поиском."
+            )
     # Python casefold корректно обрабатывает кириллицу; SQLite LOWER этого не гарантирует.
     matches = []
     for row in rows:

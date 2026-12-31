@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="900" viewBox="0 0 900 900">
+<rect width="900" height="900" rx="120" fill="#F8F2E2"/>
+<g fill="none" stroke="#29363D" stroke-width="34" stroke-linecap="round" stroke-linejoin="round">
+<path d="M155 390 V255 Q155 205 205 205 H330"/>
+<path d="M205 345 H390 M205 395 H390 M205 445 H345"/>
+<path d="M425 320 V465"/>
+<path d="M475 225 L610 145 L765 225"/>
+<path d="M475 225 H790"/>
+<path d="M610 145 V475"/>
+<path d="M665 225 V475"/>
+<path d="M610 280 L665 225 M610 355 L665 300 M610 430 L665 375"/>
+<path d="M760 225 V290"/>
+<path d="M760 385 C760 425 810 425 810 385 C810 355 785 355 785 335"/>
+</g>
+<path d="M330 205 L445 320 H365 Q330 320 330 285Z" fill="#078D6D"/>
+<path d="M730 300 H815 V345 L785 380 L755 345Z" fill="#078D6D"/>
+<path d="M75 545 Q450 390 825 545 Q450 475 75 545Z" fill="#078D6D"/>
+<text x="450" y="665" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="90" font-weight="700" fill="#29363D">Emi Assistant</text>
+<text x="450" y="795" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="140" font-weight="800" fill="#078D6D">ПТО</text>
+</svg>

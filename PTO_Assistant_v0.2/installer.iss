@@ -13,7 +13,8 @@ OutputBaseFilename=ПТО-АССИСТЕНТ_Setup
 Compression=lzma
 SolidCompression=yes
 WizardStyle=modern
-ArchitecturesInstallIn64BitMode=x64
+SetupIconFile=app\assets\app_icon.ico
+ArchitecturesInstallIn64BitMode=x64compatible
 
 [Files]
 Source: "dist\ПТО-АССИСТЕНТ\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion

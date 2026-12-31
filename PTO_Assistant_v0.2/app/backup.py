@@ -6,6 +6,7 @@ import os
 from pathlib import Path, PurePosixPath
 import shutil
 import sqlite3
+import stat
 import tempfile
 import uuid
 import zipfile
@@ -62,6 +63,42 @@ def _validate_document_files(database_path, files_root):
             raise ValueError(
                 f"Файл документа №{document_id} отсутствует в резервной копии: {relative}"
             )
+
+
+def _populate_document_integrity_metadata(database_path, files_root):
+    """Заполняет отсутствующие SHA-256 и размеры в переносимом снимке старых БД."""
+    con = sqlite3.connect(str(database_path))
+    try:
+        rows = con.execute(
+            "SELECT id, stored_path, sha256, file_size FROM documents"
+        ).fetchall()
+        for document_id, stored_path, expected_hash, expected_size in rows:
+            relative = _portable_relative_path(stored_path)
+            source = Path(files_root) / relative
+            if not source.is_file():
+                raise ValueError(
+                    f"Файл документа №{document_id} отсутствует: {relative}"
+                )
+            actual_size = source.stat().st_size
+            actual_hash = _sha256(source)
+            if expected_hash and actual_hash.lower() != str(expected_hash).lower():
+                raise ValueError(
+                    f"Контрольная сумма файла документа №{document_id} не совпадает с базой данных."
+                )
+            if expected_size is not None and actual_size != expected_size:
+                raise ValueError(
+                    f"Размер файла документа №{document_id} не совпадает с базой данных."
+                )
+            if expected_hash is None or expected_size is None:
+                con.execute(
+                    "UPDATE documents SET sha256=?, file_size=? WHERE id=?",
+                    (expected_hash or actual_hash,
+                     expected_size if expected_size is not None else actual_size,
+                     document_id),
+                )
+        con.commit()
+    finally:
+        con.close()
 
 
 def _make_database_paths_portable(database_path):
@@ -141,6 +178,39 @@ def _validate_archived_document_files(archive_path, database_path):
                 )
 
 
+def _iter_safe_backup_files(files_root):
+    """Перечисляет обычные файлы внутри хранилища, запрещая символические ссылки.
+
+    Символическая ссылка внутри папки объектов может указывать за её пределы.
+    Архивирование такой ссылки способно незаметно включить в резервную копию
+    посторонние пользовательские файлы.
+    """
+    root = Path(files_root)
+    if root.is_symlink():
+        raise ValueError("Папка документов не должна быть символической ссылкой.")
+    if not root.exists():
+        return []
+    resolved_root = root.resolve()
+    result = []
+    for path in root.rglob("*"):
+        if path.is_symlink():
+            raise ValueError(
+                f"Резервное копирование остановлено: обнаружена символическая ссылка {path}."
+            )
+        if path.is_dir():
+            continue
+        if not path.is_file():
+            raise ValueError(f"Необычный тип элемента в папке документов: {path}")
+        try:
+            path.resolve().relative_to(resolved_root)
+        except (OSError, ValueError) as exc:
+            raise ValueError(
+                f"Файл выходит за пределы папки документов: {path}"
+            ) from exc
+        result.append(path)
+    return sorted(result)
+
+
 def create_backup():
     """Создаёт ZIP-снимок БД и всех файлов объектов; исходные данные не перемещаются."""
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
@@ -161,6 +231,7 @@ def create_backup():
             source.close()
 
         _validate_document_files(temp_db, db.FILES_DIR)
+        _populate_document_integrity_metadata(temp_db, db.FILES_DIR)
         _make_database_paths_portable(temp_db)
 
         entries = []
@@ -169,14 +240,23 @@ def create_backup():
             entries.append({"path": DATABASE_MEMBER, "sha256": _sha256(temp_db), "size": temp_db.stat().st_size})
 
             if db.FILES_DIR.exists():
-                for file_path in sorted(p for p in db.FILES_DIR.rglob("*") if p.is_file()):
+                for file_path in _iter_safe_backup_files(db.FILES_DIR):
                     relative = file_path.relative_to(db.FILES_DIR).as_posix()
                     archive_name = f"files/{relative}"
+                    # Фиксируем состояние исходного файла до архивации и проверяем,
+                    # что он не изменился, пока записывался в ZIP.
+                    source_hash = _sha256(file_path)
+                    source_size = file_path.stat().st_size
                     archive.write(file_path, archive_name)
+                    if (_sha256(file_path) != source_hash
+                            or file_path.stat().st_size != source_size):
+                        raise ValueError(
+                            f"Контрольная сумма не совпадает: файл изменился во время резервного копирования: {relative}"
+                        )
                     entries.append({
                         "path": archive_name,
-                        "sha256": _sha256(file_path),
-                        "size": file_path.stat().st_size,
+                        "sha256": source_hash,
+                        "size": source_size,
                     })
 
             manifest = {
@@ -201,13 +281,30 @@ def create_backup():
 
 
 def _safe_member_path(name):
-    """Проверяет имя ZIP-элемента до записи на диск."""
+    """Проверяет ZIP-путь с учётом правил Windows до записи на диск."""
     if not isinstance(name, str) or not name or chr(92) in name:
         raise ValueError("В архиве обнаружено недопустимое имя файла.")
     path = PurePosixPath(name)
-    if path.is_absolute() or any(part in ("", ".", "..") for part in path.parts):
+    if (path.is_absolute() or any(part in ("", ".", "..") for part in path.parts)
+            or path.as_posix() != name):
         raise ValueError(f"Недопустимый путь внутри архива: {name}")
-    if not (name == DATABASE_MEMBER or name.startswith("files/")):
+
+    # Запрещаем ADS, управляющие символы, неоднозначные имена и device names Windows.
+    forbidden = set('<>:"|?*')
+    reserved = {"CON", "PRN", "AUX", "NUL"} | {
+        f"{prefix}{number}" for prefix in ("COM", "LPT") for number in range(1, 10)
+    }
+    for part in path.parts:
+        if (any(ord(char) < 32 or char in forbidden for char in part)
+                or part.endswith((".", " "))):
+            raise ValueError(f"Недопустимое имя файла для Windows: {name}")
+        device_name = part.split(".", 1)[0].upper()
+        if device_name in reserved:
+            raise ValueError(f"Зарезервированное имя устройства Windows в архиве: {name}")
+
+    if name == DATABASE_MEMBER:
+        return path
+    if not name.startswith("files/") or len(path.parts) < 2:
         raise ValueError(f"Неожиданный элемент резервной копии: {name}")
     return path
 
@@ -221,6 +318,15 @@ def verify_backup(archive_path):
         names = archive.namelist()
         if len(names) != len(set(names)) or "manifest.json" not in names:
             raise ValueError("Архив содержит повторяющиеся элементы или не содержит манифест.")
+        for info in archive.infolist():
+            if info.filename != "manifest.json":
+                _safe_member_path(info.filename)
+            mode = (info.external_attr >> 16) & 0xFFFF
+            file_type = stat.S_IFMT(mode)
+            if info.is_dir() or (file_type and file_type != stat.S_IFREG):
+                raise ValueError(
+                    f"В архиве обнаружен не обычный файл: {info.filename}"
+                )
         manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
         if manifest.get("format") != 1 or manifest.get("database") != DATABASE_MEMBER:
             raise ValueError("Неподдерживаемый формат резервной копии.")

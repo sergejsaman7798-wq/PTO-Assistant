@@ -5,7 +5,8 @@
 содержать ссылку на исходный документ и место в нём.
 """
 from datetime import datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, localcontext
+import unicodedata
 import re
 import sqlite3
 
@@ -24,14 +25,28 @@ def _now():
     return datetime.now().isoformat(timespec="seconds")
 
 
+def _decimal_text(number):
+    """Форматирует Decimal без округления контекстом по умолчанию."""
+    result = format(number, "f")
+    if "." in result:
+        result = result.rstrip("0").rstrip(".")
+    return result or "0"
+
+
 def _quantity(value, field_name="Количество"):
+    raw = str(value or "").strip()
+    # Accept only ordinary decimal notation. Decimal() also accepts exponent
+    # notation and underscores, which are too easy to enter accidentally in
+    # construction quantities and are not accepted by the document parsers.
+    if not re.fullmatch(r"[+-]?[0-9]+(?:[.,][0-9]+)?", raw):
+        raise QuantityRegisterError(f"{field_name}: укажи корректное число.")
     try:
-        number = Decimal(str(value).replace(",", "."))
+        number = Decimal(raw.replace(",", "."))
     except (InvalidOperation, ValueError, TypeError):
         raise QuantityRegisterError(f"{field_name}: укажи корректное число.")
     if not number.is_finite() or number <= 0:
         raise QuantityRegisterError(f"{field_name}: значение должно быть больше нуля.")
-    return format(number.normalize(), "f")
+    return _decimal_text(number)
 
 
 def _required(value, label):
@@ -135,8 +150,99 @@ def create_contract(project_id, contract_number, title, source_document_id=None)
         return cur.lastrowid
 
 
+
+def update_contract(contract_id, contract_number, title, source_document_id=None):
+    """Редактирует реквизиты договора, не меняя его ID и связанные отчёты."""
+    ensure_schema()
+    number = _required(contract_number, "Номер договора")
+    name = _required(title, "Наименование договора")
+    with db.connect() as con:
+        contract = con.execute(
+            "SELECT project_id FROM quantity_contracts WHERE id=?", (contract_id,)
+        ).fetchone()
+        if contract is None:
+            raise QuantityRegisterError("Договор не найден.")
+        if source_document_id is not None:
+            _document_belongs_to_project(
+                con, source_document_id, contract["project_id"], "Договор"
+            )
+        try:
+            cur = con.execute(
+                """UPDATE quantity_contracts
+                   SET contract_number=?, title=?, source_document_id=?
+                   WHERE id=?""",
+                (number, name, source_document_id, contract_id),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise QuantityRegisterError(
+                "Другой договор с таким номером уже зарегистрирован в этом объекте."
+            ) from exc
+        if cur.rowcount != 1:
+            raise QuantityRegisterError("Не удалось обновить договор.")
+
+
+def _add_contract_item_in_connection(con, contract_id, item_code, description,
+                                      unit, contract_quantity, source_document_id,
+                                      source_locator, evidence):
+    code = _required(item_code, "Шифр позиции")
+    name = _required(description, "Наименование позиции")
+    measure = _required(unit, "Единица измерения")
+    amount = _quantity(contract_quantity, "Договорное количество")
+    locator = _required(source_locator, "Место в исходном документе")
+    proof = _required(evidence, "Фрагмент-основание")
+    contract = con.execute(
+        "SELECT project_id FROM quantity_contracts WHERE id=?", (contract_id,)
+    ).fetchone()
+    if contract is None:
+        raise QuantityRegisterError("Договор не найден.")
+    _document_belongs_to_project(
+        con, source_document_id, contract["project_id"], "Источник договорной позиции"
+    )
+    # Normalize Unicode compatibility forms and whitespace for code identity.
+    # Preserve case: engineering codes may be case-sensitive.
+    code_key = " ".join(unicodedata.normalize("NFKC", code).split())
+    existing_codes = con.execute(
+        "SELECT item_code FROM quantity_contract_items WHERE contract_id=?",
+        (contract_id,),
+    ).fetchall()
+    if any(
+        " ".join(unicodedata.normalize("NFKC", str(row["item_code"])).split()) == code_key
+        for row in existing_codes
+    ):
+        raise QuantityRegisterError(
+            "Позиция с таким шифром уже есть в этом договоре "
+            "(с учётом Unicode-форм и пробелов)."
+        )
+    try:
+        cur = con.execute(
+            """INSERT INTO quantity_contract_items
+               (contract_id,item_code,description,unit,contract_quantity,
+                source_document_id,source_locator,evidence,created_at)
+               VALUES(?,?,?,?,?,?,?,?,?)""",
+            (contract_id, code, name, measure, amount, source_document_id,
+             locator, proof, _now()),
+        )
+    except sqlite3.IntegrityError as exc:
+        raise QuantityRegisterError(
+            "Позиция с таким шифром уже есть в этом договоре."
+        ) from exc
+    return cur.lastrowid
+
+
 def add_contract_item(contract_id, item_code, description, unit, contract_quantity,
                       source_document_id, source_locator, evidence):
+    ensure_schema()
+    with db.connect() as con:
+        return _add_contract_item_in_connection(
+            con, contract_id, item_code, description, unit, contract_quantity,
+            source_document_id, source_locator, evidence,
+        )
+
+
+
+def update_contract_item(item_id, item_code, description, unit, contract_quantity,
+                         source_document_id, source_locator, evidence):
+    """Редактирует позицию только до появления любых строк месячного учёта."""
     ensure_schema()
     code = _required(item_code, "Шифр позиции")
     name = _required(description, "Наименование позиции")
@@ -145,42 +251,101 @@ def add_contract_item(contract_id, item_code, description, unit, contract_quanti
     locator = _required(source_locator, "Место в исходном документе")
     proof = _required(evidence, "Фрагмент-основание")
     with db.connect() as con:
-        contract = con.execute(
-            "SELECT project_id FROM quantity_contracts WHERE id=?", (contract_id,)
+        item = con.execute(
+            """SELECT i.contract_id, c.project_id
+               FROM quantity_contract_items i
+               JOIN quantity_contracts c ON c.id=i.contract_id
+               WHERE i.id=?""",
+            (item_id,),
         ).fetchone()
-        if contract is None:
-            raise QuantityRegisterError("Договор не найден.")
+        if item is None:
+            raise QuantityRegisterError("Позиция договора не найдена.")
+        linked = con.execute(
+            "SELECT 1 FROM quantity_monthly_lines WHERE contract_item_id=? LIMIT 1",
+            (item_id,),
+        ).fetchone()
+        if linked is not None:
+            raise QuantityRegisterError(
+                "Позиция уже использована в месячном учёте и защищена от перезаписи. "
+                "Исторические объёмы и утверждённые отчёты не изменены. "
+                "Для изменения такой позиции нужна отдельная процедура ревизии с историей."
+            )
         _document_belongs_to_project(
-            con, source_document_id, contract["project_id"], "Источник договорной позиции"
+            con, source_document_id, item["project_id"], "Источник договорной позиции"
         )
+        code_key = " ".join(unicodedata.normalize("NFKC", code).split())
+        existing_codes = con.execute(
+            """SELECT id, item_code FROM quantity_contract_items
+               WHERE contract_id=? AND id<>?""",
+            (item["contract_id"], item_id),
+        ).fetchall()
+        if any(
+            " ".join(unicodedata.normalize("NFKC", str(row["item_code"])).split()) == code_key
+            for row in existing_codes
+        ):
+            raise QuantityRegisterError(
+                "Позиция с таким шифром уже есть в этом договоре "
+                "(с учётом Unicode-форм и пробелов)."
+            )
         try:
             cur = con.execute(
-                """INSERT INTO quantity_contract_items
-                   (contract_id,item_code,description,unit,contract_quantity,
-                    source_document_id,source_locator,evidence,created_at)
-                   VALUES(?,?,?,?,?,?,?,?,?)""",
-                (contract_id, code, name, measure, amount, source_document_id,
-                 locator, proof, _now()),
+                """UPDATE quantity_contract_items
+                   SET item_code=?, description=?, unit=?, contract_quantity=?,
+                       source_document_id=?, source_locator=?, evidence=?
+                   WHERE id=?""",
+                (code, name, measure, amount, source_document_id, locator, proof, item_id),
             )
         except sqlite3.IntegrityError as exc:
             raise QuantityRegisterError(
                 "Позиция с таким шифром уже есть в этом договоре."
             ) from exc
-        return cur.lastrowid
+        if cur.rowcount != 1:
+            raise QuantityRegisterError("Не удалось обновить позицию договора.")
+
+
+def add_contract_items(contract_id, items):
+    """Добавляет пакет договорных позиций одной транзакцией или откатывает его целиком."""
+    ensure_schema()
+    batch = list(items or [])
+    if not batch:
+        raise QuantityRegisterError("Не выбраны позиции для импорта.")
+    inserted = []
+    with db.connect() as con:
+        for item in batch:
+            inserted.append(_add_contract_item_in_connection(
+                con, contract_id, item["item_code"], item["description"],
+                item["unit"], item["contract_quantity"],
+                item["source_document_id"], item["source_locator"],
+                item["evidence"],
+            ))
+    return inserted
 
 
 def create_monthly_report(contract_id, period, report_number, source_document_id):
     ensure_schema()
     period_value = _required(period, "Отчётный месяц")
-    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", period_value):
+    if not re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])", period_value):
         raise QuantityRegisterError("Месяц укажи в формате ГГГГ-ММ, например 2026-03.")
     number = _required(report_number, "Номер КС-2 / отчёта")
+    number_key = " ".join(unicodedata.normalize("NFKC", number).split())
     with db.connect() as con:
         contract = con.execute(
             "SELECT project_id FROM quantity_contracts WHERE id=?", (contract_id,)
         ).fetchone()
         if contract is None:
             raise QuantityRegisterError("Договор не найден.")
+        existing_numbers = con.execute(
+            "SELECT report_number FROM quantity_monthly_reports WHERE contract_id=?",
+            (contract_id,),
+        ).fetchall()
+        if any(
+            " ".join(unicodedata.normalize("NFKC", row["report_number"]).split()) == number_key
+            for row in existing_numbers
+        ):
+            raise QuantityRegisterError(
+                "Отчёт с таким номером уже зарегистрирован по этому договору "
+                "(с учётом пробелов и Unicode-форм)."
+            )
         _document_belongs_to_project(
             con, source_document_id, contract["project_id"], "Месячный отчёт"
         )
@@ -198,82 +363,163 @@ def create_monthly_report(contract_id, period, report_number, source_document_id
         return cur.lastrowid
 
 
-def add_monthly_line(report_id, contract_item_id, quantity, source_document_id,
-                     source_locator, evidence):
-    ensure_schema()
+def _add_monthly_line_in_connection(con, report_id, contract_item_id, quantity,
+                                   source_document_id, source_locator, evidence, source_unit):
     amount = _quantity(quantity, "Месячный объём")
     locator = _required(source_locator, "Место в КС-2 / исходном документе")
     proof = _required(evidence, "Фрагмент-основание")
+    source_measure = _required(source_unit, "Единица измерения КС-2")
+    report = con.execute(
+        """SELECT r.status, r.source_document_id, r.contract_id, c.project_id
+           FROM quantity_monthly_reports r
+           JOIN quantity_contracts c ON c.id=r.contract_id
+           WHERE r.id=?""",
+        (report_id,),
+    ).fetchone()
+    if report is None:
+        raise QuantityRegisterError("Месячный отчёт не найден.")
+    if report["status"] != "draft":
+        raise QuantityRegisterError("Изменять можно только черновик месячного отчёта.")
+    item = con.execute(
+        "SELECT contract_id, unit FROM quantity_contract_items WHERE id=?",
+        (contract_item_id,),
+    ).fetchone()
+    if item is None:
+        raise QuantityRegisterError("Позиция договора не найдена.")
+    if item["contract_id"] != report["contract_id"]:
+        raise QuantityRegisterError(
+            "Нельзя привязать объём к позиции другого договора."
+        )
+    source_unit_key = " ".join(unicodedata.normalize("NFKC", source_measure).casefold().split())
+    contract_unit_key = " ".join(unicodedata.normalize("NFKC", str(item["unit"])).casefold().split())
+    if source_unit_key != contract_unit_key:
+        raise QuantityRegisterError(
+            "Единица измерения КС-2 не совпадает с единицей договорной позиции. "
+            "Проверь позицию и единицу вручную; автоматическое преобразование запрещено."
+        )
+    if source_document_id != report["source_document_id"]:
+        raise QuantityRegisterError(
+            "Источник строки не совпадает с документом, указанным в месячном отчёте."
+        )
+    _document_belongs_to_project(
+        con, source_document_id, report["project_id"], "Источник месячного объёма"
+    )
+    # Normalize Unicode compatibility forms, case and whitespace so visually
+    # equivalent references cannot bypass duplicate-source protection.
+    # Preserve the engineer-entered locator for display and traceability.
+    locator_key = " ".join(unicodedata.normalize("NFKC", locator).casefold().split())
+    existing_locators = con.execute(
+        """SELECT l.source_locator
+           FROM quantity_monthly_lines l
+           JOIN quantity_monthly_reports r ON r.id=l.report_id
+           WHERE r.contract_id=? AND l.source_document_id=?
+             AND r.status IN ('draft', 'approved')""",
+        (report["contract_id"], source_document_id),
+    ).fetchall()
+    duplicate = any(
+        " ".join(
+            unicodedata.normalize("NFKC", str(row["source_locator"])).casefold().split()
+        ) == locator_key
+        for row in existing_locators
+    )
+    if duplicate:
+        raise DuplicateQuantityLineError(
+            "Эта позиция из этого места исходного документа уже учтена по договору."
+        )
+    try:
+        cur = con.execute(
+            """INSERT INTO quantity_monthly_lines
+               (report_id,contract_item_id,quantity,source_document_id,
+                source_locator,evidence,created_at)
+               VALUES(?,?,?,?,?,?,?)""",
+            (report_id, contract_item_id, amount, source_document_id,
+             locator, proof, _now()),
+        )
+    except sqlite3.IntegrityError as exc:
+        raise DuplicateQuantityLineError(
+            "Эта позиция из этого же места исходного документа уже добавлена в отчёт."
+        ) from exc
+    return cur.lastrowid
+
+
+def add_monthly_line(report_id, contract_item_id, quantity, source_document_id,
+                     source_locator, evidence, source_unit):
+    ensure_schema()
+    with db.connect() as con:
+        return _add_monthly_line_in_connection(
+            con, report_id, contract_item_id, quantity, source_document_id,
+            source_locator, evidence, source_unit,
+        )
+
+
+def add_monthly_lines(report_id, lines):
+    """Добавляет пакет строк одной транзакцией: ошибка отменяет весь пакет."""
+    ensure_schema()
+    batch = list(lines or [])
+    if not batch:
+        raise QuantityRegisterError("Не выбраны строки для импорта.")
+    inserted = []
+    with db.connect() as con:
+        for line in batch:
+            inserted.append(_add_monthly_line_in_connection(
+                con, report_id, line["contract_item_id"], line["quantity"],
+                line["source_document_id"], line["source_locator"],
+                line["evidence"], line["source_unit"],
+            ))
+    return inserted
+
+def approve_monthly_report(report_id):
+    """Подтверждает отчёт; в накопительный итог попадут его строки целиком."""
+    ensure_schema()
+
+    # Read and close the database connection before document verification.
+    # Legacy verification may need to persist a newly established hash baseline.
     with db.connect() as con:
         report = con.execute(
-            """SELECT r.status, c.project_id
-               FROM quantity_monthly_reports r
-               JOIN quantity_contracts c ON c.id=r.contract_id
-               WHERE r.id=?""",
+            "SELECT status, source_document_id FROM quantity_monthly_reports WHERE id=?",
             (report_id,),
         ).fetchone()
         if report is None:
             raise QuantityRegisterError("Месячный отчёт не найден.")
         if report["status"] != "draft":
-            raise QuantityRegisterError("Изменять можно только черновик месячного отчёта.")
-        item = con.execute(
-            "SELECT contract_id FROM quantity_contract_items WHERE id=?",
-            (contract_item_id,),
-        ).fetchone()
-        if item is None:
-            raise QuantityRegisterError("Позиция договора не найдена.")
-        report_contract = con.execute(
-            "SELECT contract_id FROM quantity_monthly_reports WHERE id=?", (report_id,)
-        ).fetchone()["contract_id"]
-        if item["contract_id"] != report_contract:
-            raise QuantityRegisterError(
-                "Нельзя привязать объём к позиции другого договора."
-            )
-        _document_belongs_to_project(
-            con, source_document_id, report["project_id"], "Источник месячного объёма"
-        )
-        # Проверяем весь договор, а не только текущий отчёт: одна строка
-        # исходной КС-2 не должна закрываться повторно в другом месяце.
-        duplicate = con.execute(
-            """SELECT l.id
-               FROM quantity_monthly_lines l
-               JOIN quantity_monthly_reports r ON r.id=l.report_id
-               WHERE r.contract_id=? AND l.contract_item_id=?
-                 AND l.source_document_id=? AND l.source_locator=?
-                 AND r.status IN ('draft', 'approved')""",
-            (report_contract, contract_item_id, source_document_id, locator),
-        ).fetchone()
-        if duplicate is not None:
-            raise DuplicateQuantityLineError(
-                "Эта позиция из этого места исходного документа уже учтена по договору."
-            )
-        try:
-            cur = con.execute(
-                """INSERT INTO quantity_monthly_lines
-                   (report_id,contract_item_id,quantity,source_document_id,
-                    source_locator,evidence,created_at)
-                   VALUES(?,?,?,?,?,?,?)""",
-                (report_id, contract_item_id, amount, source_document_id,
-                 locator, proof, _now()),
-            )
-        except sqlite3.IntegrityError as exc:
-            raise DuplicateQuantityLineError(
-                "Эта позиция из этого же места исходного документа уже добавлена в отчёт."
-            ) from exc
-        return cur.lastrowid
-
-
-def approve_monthly_report(report_id):
-    """Подтверждает отчёт; в накопительный итог попадут его строки целиком."""
-    ensure_schema()
-    with db.connect() as con:
-        report = con.execute(
-            "SELECT status FROM quantity_monthly_reports WHERE id=?", (report_id,)
-        ).fetchone()
-        if report is None:
-            raise QuantityRegisterError("Месячный отчёт не найден.")
-        if report["status"] != "draft":
             raise QuantityRegisterError("Подтвердить можно только черновик отчёта.")
+        count = con.execute(
+            "SELECT COUNT(*) FROM quantity_monthly_lines WHERE report_id=?",
+            (report_id,),
+        ).fetchone()[0]
+        if count == 0:
+            raise QuantityRegisterError("Нельзя подтвердить пустой отчёт без строк объёмов.")
+        source_document_id = report["source_document_id"]
+
+    # Recheck the bound source at the approval boundary. It may have been
+    # changed or removed after rows were imported or entered manually.
+    # This verifies file presence/hash/size only; scanned or unsupported
+    # formats do not need to be text-extracted to approve a reviewed report.
+    from . import document_processing
+    try:
+        document_processing.verify_stored_document(source_document_id)
+    except document_processing.DocumentProcessingError as exc:
+        raise QuantityRegisterError(
+            "Нельзя утвердить отчёт: исходный файл КС-2 не прошёл проверку "
+            "целостности. Исправь или восстанови исходный документ и повтори "
+            "проверку.\n" + str(exc)
+        ) from exc
+
+    # Recheck state after the filesystem operation so a concurrent UI action
+    # cannot approve an already rejected or otherwise changed report.
+    with db.connect() as con:
+        current = con.execute(
+            "SELECT status, source_document_id FROM quantity_monthly_reports WHERE id=?",
+            (report_id,),
+        ).fetchone()
+        if current is None or current["status"] != "draft":
+            raise QuantityRegisterError(
+                "Статус отчёта изменился во время проверки. Обнови реестр и повтори операцию."
+            )
+        if current["source_document_id"] != source_document_id:
+            raise QuantityRegisterError(
+                "Исходный документ отчёта изменился во время проверки. Обнови реестр."
+            )
         count = con.execute(
             "SELECT COUNT(*) FROM quantity_monthly_lines WHERE report_id=?",
             (report_id,),
@@ -316,7 +562,7 @@ def get_contract_register(contract_id):
             (contract_id,),
         ).fetchall()
         reports = con.execute(
-            """SELECT id,period,report_number,status
+            """SELECT id,period,report_number,status,source_document_id
                FROM quantity_monthly_reports WHERE contract_id=?
                ORDER BY period, id""",
             (contract_id,),
@@ -330,25 +576,36 @@ def get_contract_register(contract_id):
                    WHERE r.contract_id=? AND l.contract_item_id=?""",
                 (contract_id, item["id"]),
             ).fetchall()
-            approved = sum(
-                (Decimal(row["quantity"]) for row in lines if row["status"] == "approved"),
-                Decimal("0"),
-            )
-            draft = sum(
-                (Decimal(row["quantity"]) for row in lines if row["status"] == "draft"),
-                Decimal("0"),
-            )
             planned = Decimal(item["contract_quantity"])
-            remaining = planned - approved
+            approved_values = [
+                Decimal(row["quantity"]) for row in lines
+                if row["status"] == "approved"
+            ]
+            draft_values = [
+                Decimal(row["quantity"]) for row in lines
+                if row["status"] == "draft"
+            ]
+            # Decimal arithmetic uses the active context (28 digits by default).
+            # Size it to the full exponent span so sums and the remaining balance
+            # never silently round valid source quantities.
+            operands = [planned, *approved_values, *draft_values]
+            max_adjusted = max((value.adjusted() for value in operands), default=0)
+            min_exponent = min((value.as_tuple().exponent for value in operands), default=0)
+            precision = max(28, max_adjusted - min_exponent + len(str(len(operands))) + 2)
+            with localcontext() as context:
+                context.prec = precision
+                approved = sum(approved_values, Decimal("0"))
+                draft = sum(draft_values, Decimal("0"))
+                remaining = planned - approved
             rows.append({
                 "item_id": item["id"],
                 "item_code": item["item_code"],
                 "description": item["description"],
                 "unit": item["unit"],
-                "contract_quantity": format(planned.normalize(), "f"),
-                "approved_quantity": format(approved.normalize(), "f"),
-                "draft_quantity": format(draft.normalize(), "f"),
-                "remaining_quantity": format(remaining.normalize(), "f"),
+                "contract_quantity": _decimal_text(planned),
+                "approved_quantity": _decimal_text(approved),
+                "draft_quantity": _decimal_text(draft),
+                "remaining_quantity": _decimal_text(remaining),
                 "over_contract": approved > planned,
                 "source_document_id": item["source_document_id"],
                 "source_locator": item["source_locator"],
@@ -368,11 +625,13 @@ def list_monthly_lines(report_id):
         rows = con.execute(
             """SELECT l.id, l.report_id, l.contract_item_id, l.quantity,
                       l.source_document_id, l.source_locator, l.evidence,
-                      l.created_at, i.item_code, i.description, i.unit,
+                      l.created_at, d.original_name AS source_document_name,
+                      i.item_code, i.description, i.unit,
                       r.status AS report_status
                FROM quantity_monthly_lines l
                JOIN quantity_contract_items i ON i.id=l.contract_item_id
                JOIN quantity_monthly_reports r ON r.id=l.report_id
+               JOIN documents d ON d.id=l.source_document_id
                WHERE l.report_id=?
                ORDER BY l.id""",
             (report_id,),

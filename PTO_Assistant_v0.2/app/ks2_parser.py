@@ -5,12 +5,13 @@
 """
 from decimal import Decimal, InvalidOperation
 import re
+import unicodedata
 
 class KS2ParseError(ValueError):
     """Ошибка входных данных парсера КС-2."""
 
-_NUMBER_RE = re.compile(r"^[+-]?(?:\d{1,3}(?:[ \u00a0]\d{3})+|\d+)(?:[,.]\d+)?$")
-_CODE_RE = re.compile(r"^(?:\d+(?:[.\-/]\d+)+|[A-Za-zА-Яа-яЁё]+[-/]\d+(?:[.\-/]\d+)*)$")
+_NUMBER_RE = re.compile(r"^[+-]?(?:[0-9]{1,3}(?:[ \u00a0][0-9]{3})+|[0-9]+)(?:[,.][0-9]+)?$")
+_CODE_RE = re.compile(r"^(?:[0-9]+(?:[.\-/][0-9]+)+|[A-Za-zА-Яа-яЁё]+[-/][0-9]+(?:[.\-/][0-9]+)*)$")
 
 def parse_quantity(value):
     """Разбирает только однозначную положительную запись количества."""
@@ -25,26 +26,58 @@ def parse_quantity(value):
         return None
     if not number.is_finite() or number <= 0:
         return None
-    return format(number.normalize(), "f")
+    result = format(number, "f")
+    if "." in result:
+        result = result.rstrip("0").rstrip(".")
+    return result or "0"
 
 def _norm(value):
-    return " ".join(re.findall(r"[0-9a-zа-яё]+", str(value or "").casefold()))
+    # NFKC keeps equivalent unit spellings comparable without collapsing
+    # distinct powers such as м² and м³ into the same token.
+    normalized = unicodedata.normalize("NFKC", str(value or "")).casefold()
+    return " ".join(re.findall(r"[0-9a-zа-яё]+", normalized))
+
+_HEADER_ALIASES = {
+    "code": ("шифр", "код позиции", "код", "номер позиции"),
+    "description": ("наименование", "вид работ", "работы"),
+    "unit": ("ед изм", "единица измерения", "единица"),
+    "quantity": ("количество", "объем", "объём"),
+}
+
+
+def _looks_like_header(cells):
+    normalized = [_norm(cell) for cell in cells]
+    matched_fields = set()
+    duplicated_field = False
+    for field, terms in _HEADER_ALIASES.items():
+        matches = [
+            index for index, cell in enumerate(normalized)
+            if any(_norm(term) in cell for term in terms)
+        ]
+        if matches:
+            matched_fields.add(field)
+        if len(matches) > 1:
+            duplicated_field = True
+    return len(matched_fields) >= 2 or duplicated_field
+
 
 def _header_map(cells):
     normalized = [_norm(cell) for cell in cells]
     result = {}
-    aliases = {
-        "code": ("шифр", "код", "номер позиции"),
-        "description": ("наименование", "вид работ", "работы"),
-        "unit": ("ед изм", "единица измерения", "единица"),
-        "quantity": ("количество", "объем", "объём"),
-    }
-    for field, terms in aliases.items():
-        for index, cell in enumerate(normalized):
-            if any(_norm(term) in cell for term in terms):
-                result[field] = index
-                break
-    return result if {"description", "unit", "quantity"}.issubset(result) else None
+    for field, terms in _HEADER_ALIASES.items():
+        matches = [
+            index for index, cell in enumerate(normalized)
+            if any(_norm(term) in cell for term in terms)
+        ]
+        if len(matches) > 1:
+            return None
+        if matches:
+            result[field] = matches[0]
+    if not {"description", "unit", "quantity"}.issubset(result):
+        return None
+    if len(set(result.values())) != len(result):
+        return None
+    return result
 
 def _cell(cells, mapping, field):
     index = mapping.get(field)
@@ -64,6 +97,12 @@ def _match_item(code, description, unit, contract_items):
         return {"suggested_item_id": None, "match": "unit_mismatch", "match_reason": "Шифр совпал, но единица измерения отличается."}
     if len(exact_code) > 1:
         return {"suggested_item_id": None, "match": "ambiguous_code", "match_reason": "Найдено несколько позиций договора с таким шифром."}
+    if code_key and not exact_code:
+        return {
+            "suggested_item_id": None,
+            "match": "code_not_found",
+            "match_reason": "Шифр КС-2 не найден среди позиций договора; совпадение только по наименованию не предлагается.",
+        }
     exact_description = [
         item for item in contract_items
         if desc_key and _norm(item.get("description")) == desc_key
@@ -83,6 +122,7 @@ def parse_ks2_segments(segments, source_document_id, contract_items=None):
     candidates = []
     seen = set()
     headers_by_group = {}
+    invalid_header_groups = set()
     for segment in segments or []:
         locator = str(segment.get("locator") or "").strip()
         text = str(segment.get("text") or "")
@@ -94,13 +134,29 @@ def parse_ks2_segments(segments, source_document_id, contract_items=None):
         if group == locator and re.fullmatch(r"строка\s+\d+", locator, flags=re.IGNORECASE):
             group = "default"
         lines = text.splitlines() if "\n" in text else [text]
+        invalid_header_in_segment = False
         for line in lines:
-            cells = [part.strip() for part in line.split("|")]
-            if len(cells) < 3:
+            if invalid_header_in_segment:
                 continue
+            cells = [part.strip() for part in line.split("|")]
+            # Header recognition must run even for a two-cell row: a merged
+            # header such as "Наименование / единица измерения" is ambiguous
+            # and must invalidate positional fallback for the following rows.
             possible_header = _header_map(cells)
             if possible_header:
                 headers_by_group[group] = possible_header
+                invalid_header_groups.discard(group)
+                continue
+            if _looks_like_header(cells):
+                invalid_header_groups.add(group)
+                headers_by_group.pop(group, None)
+                # If an ambiguous header and its data rows share one extracted
+                # segment, do not reinterpret those rows using positional rules.
+                invalid_header_in_segment = True
+                continue
+            if group in invalid_header_groups:
+                continue
+            if len(cells) < 3:
                 continue
             header = headers_by_group.get(group)
             if header:

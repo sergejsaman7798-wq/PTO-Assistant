@@ -33,7 +33,7 @@ class DrawingReferenceTests(unittest.TestCase):
             self.contract_id, "2026-01", "КС-2-01", self.ks2_doc
         )
         self.line_id = qr.add_monthly_line(
-            report, self.item_id, "12", self.ks2_doc, "таблица 1, строка 3", "12 м3"
+            report, self.item_id, "12", self.ks2_doc, "таблица 1, строка 3", "12 м3", "м3"
         )
 
     def tearDown(self):

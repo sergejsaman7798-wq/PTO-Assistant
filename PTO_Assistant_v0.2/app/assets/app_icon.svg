@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+<rect x="8" y="8" width="496" height="496" rx="92" fill="#F8F2E2"/>
+<g fill="none" stroke="#29363D" stroke-width="23" stroke-linecap="round" stroke-linejoin="round">
+<path d="M80 240 V145 Q80 110 115 110 H185"/>
+<path d="M112 190 H225 M112 225 H225 M112 260 H200"/>
+<path d="M248 175 V280"/>
+<path d="M270 120 L350 65 L445 120 M270 120 H455 M350 65 V300 M390 120 V300 M350 165 L390 125 M350 215 L390 175 M420 120 V155"/>
+<path d="M420 245 C420 275 460 275 460 245 C460 222 440 222 440 205"/>
+</g>
+<path d="M185 110 L260 185 H210 Q185 185 185 160Z" fill="#078D6D"/>
+<path d="M405 160 H465 V190 L435 220 L405 190Z" fill="#078D6D"/>
+<path d="M45 350 Q256 260 467 350 Q256 315 45 350Z" fill="#078D6D"/>
+<text x="256" y="425" text-anchor="middle" font-family="DejaVu Sans,Arial,sans-serif" font-size="43" font-weight="800" fill="#29363D">ПТО</text>
+</svg>

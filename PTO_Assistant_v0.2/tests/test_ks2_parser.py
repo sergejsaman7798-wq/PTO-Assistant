@@ -54,6 +54,22 @@ class KS2ParserTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["item_code"], "1.1")
 
+    def test_skips_rows_after_ambiguous_header_mapping(self):
+        segments = [{
+            "locator": "лист «КС-2», строка 1",
+            "text": "Наименование / единица измерения | Количество\n"
+                    "Бетонная подготовка | м3 | 15",
+        }]
+        self.assertEqual(ks2_parser.parse_ks2_segments(segments, 42), [])
+
+    def test_skips_header_with_duplicate_description_columns(self):
+        segments = [{
+            "locator": "лист «КС-2», строка 1",
+            "text": "Наименование | Наименование работ | Ед. изм. | Количество\n"
+                    "Бетонная подготовка | Бетонная подготовка | м3 | 15",
+        }]
+        self.assertEqual(ks2_parser.parse_ks2_segments(segments, 42), [])
+
     def test_parses_simple_delimited_row_without_header(self):
         segments = [{"locator": "таблица 1, строка 8",
                      "text": "2.1 | Монтаж арматуры А500С | т | 12,75"}]
@@ -87,6 +103,30 @@ class KS2ParserTests(unittest.TestCase):
         )
         self.assertIsNone(rows[0]["suggested_item_id"])
         self.assertEqual(rows[0]["match"], "unit_mismatch")
+
+    def test_square_and_cubic_units_are_not_treated_as_equal(self):
+        items = [{"item_id": 9, "item_code": "1.2", "description": "Площадь",
+                  "unit": "м²"}]
+        rows = ks2_parser.parse_ks2_segments(
+            [{"locator": "строка 4", "text": "1.2 | Площадь | м³ | 15"}],
+            3, items
+        )
+        self.assertIsNone(rows[0]["suggested_item_id"])
+        self.assertEqual(rows[0]["match"], "unit_mismatch")
+
+    def test_different_nonempty_code_does_not_fall_back_to_description_match(self):
+        items = [{
+            "item_id": 41, "item_code": "1.2", 
+            "description": "Устройство бетонной подготовки", "unit": "м3",
+        }]
+        rows = ks2_parser.parse_ks2_segments(
+            [{"locator": "строка 6",
+              "text": "1.3 | Устройство бетонной подготовки | м3 | 15"}],
+            3, items
+        )
+        self.assertEqual(len(rows), 1)
+        self.assertIsNone(rows[0]["suggested_item_id"])
+        self.assertEqual(rows[0]["match"], "code_not_found")
 
     def test_ambiguous_code_is_not_matched(self):
         items = [
@@ -130,6 +170,23 @@ class KS2ParserTests(unittest.TestCase):
         self.assertIsNone(ks2_parser.parse_quantity("0"))
         self.assertIsNone(ks2_parser.parse_quantity("-1"))
 
+    def test_number_parser_rejects_non_ascii_digits(self):
+        for value in ("１２３", "١٢٣", "１２３.４", "1٢3"):
+            with self.subTest(value=value):
+                self.assertIsNone(ks2_parser.parse_quantity(value))
+
+    def test_number_parser_rejects_non_ascii_digits_in_item_codes(self):
+        for code in ("１.２", "١.٢"):
+            with self.subTest(code=code):
+                rows = ks2_parser.parse_ks2_segments(
+                    [{"locator": "строка 4", "text": f"{code} | Бетон | м3 | 15"}], 3
+                )
+                self.assertEqual(rows, [])
+
+    def test_number_parser_preserves_large_decimal_precision(self):
+        value = "12345678901234567890123456789.12345678901234567890123456789"
+        self.assertEqual(ks2_parser.parse_quantity(value), value)
+
     def test_requires_source_document(self):
         with self.assertRaises(ks2_parser.KS2ParseError):
             ks2_parser.parse_ks2_segments([], None)
@@ -168,7 +225,7 @@ class KS2ParserTests(unittest.TestCase):
     def test_duplicate_identical_source_segment_is_returned_once(self):
         line = "1.1 | Бетонная подготовка | м3 | 8"
         rows = ks2_parser.parse_ks2_segments(
-            [{"locator": "лист 1, строка 8", "text": line + "\\n" + line}],
+            [{"locator": "лист 1, строка 8", "text": line + "\n" + line}],
             56
         )
         self.assertEqual(len(rows), 1)
