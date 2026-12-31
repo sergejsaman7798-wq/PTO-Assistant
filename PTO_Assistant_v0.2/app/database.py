@@ -105,6 +105,7 @@ def init_db():
         """)
         _ensure_column(con, "notes", "updated_at", "TEXT")
         _ensure_column(con, "notes", "is_deleted", "INTEGER NOT NULL DEFAULT 0")
+        _ensure_column(con, "drawing_regions", "polygon_json", "TEXT")
         # Миграция базы версии 0.2: существующие записи и файлы сохраняются.
         _ensure_column(con, "documents", "sha256", "TEXT")
         _ensure_column(con, "documents", "file_size", "INTEGER")
