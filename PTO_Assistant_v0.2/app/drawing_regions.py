@@ -94,13 +94,8 @@ def validate_polygon(points):
         normalized.pop()
     if len(set(normalized)) != len(normalized):
         raise DrawingRegionError("Повторяющиеся вершины нужно удалить или переместить.")
-    area2 = sum(
-        normalized[i][0] * normalized[(i + 1) % len(normalized)][1]
-        - normalized[(i + 1) % len(normalized)][0] * normalized[i][1]
-        for i in range(len(normalized))
-    )
-    if abs(area2) <= 1e-10:
-        raise DrawingRegionError("Площадь контура равна нулю: измени положение вершин.")
+    # Сначала проверяем пересечения сторон: у "бантика" (bow-tie) знаковая
+    # площадь может быть нулевой, но первичная ошибка именно самопересечение.
     count = len(normalized)
     for i in range(count):
         a, b = normalized[i], normalized[(i + 1) % count]
@@ -111,6 +106,13 @@ def validate_polygon(points):
             c, d = normalized[j], normalized[(j + 1) % count]
             if _segments_intersect(a, b, c, d):
                 raise DrawingRegionError("Контур пересекает сам себя. Исправь вершины.")
+    area2 = sum(
+        normalized[i][0] * normalized[(i + 1) % len(normalized)][1]
+        - normalized[(i + 1) % len(normalized)][0] * normalized[i][1]
+        for i in range(len(normalized))
+    )
+    if abs(area2) <= 1e-10:
+        raise DrawingRegionError("Площадь контура равна нулю: измени положение вершин.")
     return normalized
 
 
