@@ -237,7 +237,7 @@ class DrawingCanvas(QGraphicsView):
                 self._drag_origin = point
             elif self._mode == "polygon":
                 nearest = self._nearest_vertex(point)
-                if nearest is not None and self._selection is None:
+                if nearest is not None:
                     self._snapshot()
                     self._selected_vertex = nearest
                     self._drag_origin = point
@@ -296,7 +296,6 @@ class DrawingCanvas(QGraphicsView):
                 event.accept()
                 return
             if self._mode == "polygon" and self._selected_vertex is not None:
-                self._selected_vertex = None
                 self._drag_origin = None
                 self._draw_selection()
                 event.accept()
