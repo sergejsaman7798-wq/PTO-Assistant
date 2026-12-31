@@ -75,7 +75,7 @@ _TABLE_LABELS = {
 
 def _table_cell_facts(text):
     """Извлекает только явные пары «подпись | значение» из строк таблиц."""
-    cells = [re.sub(r"\\s+", " ", cell).strip(" .:№") for cell in str(text).split("|")]
+    cells = [re.sub(r"\s+", " ", cell).strip(" .:№") for cell in str(text).split("|")]
     facts = []
     for index in range(len(cells) - 1):
         label = cells[index].casefold()
@@ -88,7 +88,7 @@ def _table_cell_facts(text):
         ):
             continue
         if kind == "scale" and not re.fullmatch(
-            r"1\\s*:\\s*[0-9]+(?:\\s*[,./]\\s*[0-9]+)?", value
+            r"1\s*:\s*[0-9]+(?:\s*[,./]\s*[0-9]+)?", value
         ):
             continue
         if kind == "revision" and not re.fullmatch(r"[0-9A-ZА-Я]{1,8}", value, re.I):
