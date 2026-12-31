@@ -2291,6 +2291,7 @@ class MainWindow(QMainWindow):
                 "Все найденные реквизиты — неподтверждённые кандидаты. "
                 "Сверь их с изображением листа и основной надписью. Автоматического подтверждения нет."
             )
+            notice.setText(notice.text() + " Дважды щёлкни по строке, чтобы открыть соответствующую страницу чертежа.")
             notice.setWordWrap(True)
             layout.addWidget(notice)
             table = QTableWidget(0, 5)
@@ -2318,6 +2319,22 @@ class MainWindow(QMainWindow):
                         table.setItem(index, column, QTableWidgetItem(str(value)))
             if not pages:
                 layout.addWidget(QLabel("Явные реквизиты листов не найдены. Проверь качество текста/OCR и основную надпись вручную."))
+            def open_indexed_page(row, column):
+                page_item = table.item(row, 0)
+                if page_item is None:
+                    return
+                try:
+                    page_number = int(page_item.text())
+                    viewer = drawing_viewer.DrawingViewerDialog(
+                        self, document_id, initial_page=page_number
+                    )
+                    viewer.exec()
+                except Exception as exc:
+                    QMessageBox.warning(
+                        dlg, "Не удалось открыть страницу чертежа", str(exc)
+                    )
+
+            table.cellDoubleClicked.connect(open_indexed_page)
             close_btn = QPushButton("Закрыть")
             close_btn.clicked.connect(dlg.accept)
             layout.addWidget(close_btn)

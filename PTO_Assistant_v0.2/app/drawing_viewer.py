@@ -123,7 +123,7 @@ class DrawingCanvas(QGraphicsView):
 class DrawingViewerDialog(QDialog):
     """Просмотрщик PDF с сохранением областей в координатах страницы."""
 
-    def __init__(self, parent, document_id):
+    def __init__(self, parent, document_id, initial_page=1):
         super().__init__(parent)
         self.document_id = int(document_id)
         self.pdf = None
@@ -158,10 +158,13 @@ class DrawingViewerDialog(QDialog):
             row = con.execute(
                 "SELECT original_name FROM documents WHERE id=?", (self.document_id,)
             ).fetchone()
+        if isinstance(initial_page, bool) or not isinstance(initial_page, int) or not 1 <= initial_page <= self.page_count:
+            self._close_pdf()
+            raise ValueError(f"Номер страницы должен быть от 1 до {self.page_count}.")
         self.setWindowTitle("Просмотр чертежа — " + (row["original_name"] if row else "PDF"))
         self.resize(1180, 820)
         self._build_ui()
-        self._load_page(0)
+        self._load_page(initial_page - 1)
 
     def _build_ui(self):
         layout = QVBoxLayout(self)
