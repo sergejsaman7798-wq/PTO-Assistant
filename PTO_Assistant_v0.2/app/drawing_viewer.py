@@ -148,7 +148,11 @@ class DrawingCanvas(QGraphicsView):
                 item = self._scene.addPolygon(QPolygonF(qpoints),
                     QPen(QColor("#E14D4D"), 3), QBrush(Qt.BrushStyle.NoBrush))
             else:
-                item = self._scene.addPolyline(QPolygonF(qpoints), QPen(QColor("#E14D4D"), 3))
+                from PySide6.QtGui import QPainterPath
+                path = QPainterPath(qpoints[0])
+                for qpoint in qpoints[1:]:
+                    path.lineTo(qpoint)
+                item = self._scene.addPath(path, QPen(QColor("#E14D4D"), 3))
             self._selection_items.append(item)
         for i, point in enumerate(points):
             handle = self._scene.addEllipse(QRectF(point.x()-5, point.y()-5, 10, 10),
@@ -388,8 +392,24 @@ class DrawingViewerDialog(QDialog):
         layout.addLayout(toolbar)
         self.canvas = DrawingCanvas(self)
         layout.addWidget(self.canvas, 1)
+        tools_row = QHBoxLayout()
+        self.rectangle_mode_button = QPushButton("Прямоугольник")
+        self.polygon_mode_button = QPushButton("Многоугольник")
+        self.freehand_mode_button = QPushButton("Свободный контур")
+        self.finish_polygon_button = QPushButton("Замкнуть контур")
+        self.add_vertex_button = QPushButton("+ Вершина")
+        self.remove_vertex_button = QPushButton("− Вершина")
+        self.undo_button = QPushButton("Отменить")
+        self.redo_button = QPushButton("Повторить")
+        self.cancel_selection_button = QPushButton("Сбросить")
+        for button in (self.rectangle_mode_button, self.polygon_mode_button,
+                       self.freehand_mode_button, self.finish_polygon_button,
+                       self.add_vertex_button, self.remove_vertex_button,
+                       self.undo_button, self.redo_button, self.cancel_selection_button):
+            tools_row.addWidget(button)
+        layout.addLayout(tools_row)
         self.selection_label = QLabel(
-            "Выдели область: зажми левую кнопку мыши и протяни прямоугольник."
+            "Прямоугольник: протяни мышью. Для сложной области выбери многоугольник или свободный контур."
         )
         self.selection_label.setWordWrap(True)
         layout.addWidget(self.selection_label)
@@ -430,6 +450,15 @@ class DrawingViewerDialog(QDialog):
         self.zoom_in_button.clicked.connect(lambda: self.canvas.zoom(1.25))
         self.fit_button.clicked.connect(self.canvas.fit_page)
         self.geometry_button.clicked.connect(self.analyze_current_page)
+        self.rectangle_mode_button.clicked.connect(lambda: self._set_selection_mode("rectangle"))
+        self.polygon_mode_button.clicked.connect(lambda: self._set_selection_mode("polygon"))
+        self.freehand_mode_button.clicked.connect(lambda: self._set_selection_mode("freehand"))
+        self.finish_polygon_button.clicked.connect(self._finish_polygon)
+        self.add_vertex_button.clicked.connect(self._add_vertex)
+        self.remove_vertex_button.clicked.connect(self._remove_vertex)
+        self.undo_button.clicked.connect(self.canvas.undo)
+        self.redo_button.clicked.connect(self.canvas.redo)
+        self.cancel_selection_button.clicked.connect(self._cancel_selection)
         self.save_button.clicked.connect(self.save_region)
         self.delete_button.clicked.connect(self.delete_region)
         self.close_button.clicked.connect(self.close)
@@ -487,7 +516,7 @@ class DrawingViewerDialog(QDialog):
             self.previous_button.setEnabled(index > 0)
             self.next_button.setEnabled(index + 1 < self.page_count)
             self.selection_label.setText(
-                "Выдели область: зажми левую кнопку мыши и протяни прямоугольник."
+                "Прямоугольник: протяни мышью. Многоугольник: ставь вершины щелчками и замкни контур кнопкой или двойным щелчком. Свободный контур: обведи область мышью."
             )
             self._refresh_regions_table()
         except Exception as exc:
@@ -565,17 +594,50 @@ class DrawingViewerDialog(QDialog):
         if region and region["page_number"] != self.page_index + 1:
             self._load_page(region["page_number"] - 1)
 
+    def _set_selection_mode(self, mode):
+        self.canvas.set_mode(mode)
+        labels = {
+            "rectangle": "Прямоугольник: протяни мышью.",
+            "polygon": "Многоугольник: ставь вершины щелчками; последний сегмент замкнётся на первую вершину.",
+            "freehand": "Свободный контур: зажми левую кнопку и обведи область. Контур замкнётся автоматически.",
+        }
+        self.selection_label.setText(labels[mode])
+
+    def _finish_polygon(self):
+        ok, message = self.canvas.finish_polygon()
+        self.selection_label.setText(message)
+        if not ok:
+            QMessageBox.warning(self, "Контур не завершён", message)
+
+    def _add_vertex(self):
+        if not self.canvas.add_vertex():
+            QMessageBox.information(self, "Вершины", "Сначала создай контур из нескольких точек.")
+
+    def _remove_vertex(self):
+        if not self.canvas.remove_vertex():
+            QMessageBox.information(self, "Вершины", "Выбери вершину перетаскиванием; удалить можно, если останется минимум три.")
+
+    def _cancel_selection(self):
+        self.canvas.cancel_selection()
+        self.selection_label.setText("Текущее выделение сброшено.")
+
     def save_region(self):
         selection = self.canvas.selected_region()
         if not selection:
-            QMessageBox.information(self, "Выделение области", "Сначала выдели прямоугольную область на чертеже.")
+            QMessageBox.information(self, "Выделение области", "Сначала создай и заверши область на чертеже.")
             return
         try:
-            region_id = drawing_regions.add_region(
-                self.document_id, self.page_index + 1,
-                selection["x"], selection["y"], selection["width"], selection["height"],
-                self.page_width, self.page_height, self.region_label.text(),
-            )
+            if selection.get("geometry_type") == "polygon":
+                region_id = drawing_regions.add_polygon_region(
+                    self.document_id, self.page_index + 1, selection["points"],
+                    self.page_width, self.page_height, self.region_label.text(),
+                )
+            else:
+                region_id = drawing_regions.add_region(
+                    self.document_id, self.page_index + 1,
+                    selection["x"], selection["y"], selection["width"], selection["height"],
+                    self.page_width, self.page_height, self.region_label.text(),
+                )
             self.canvas.clear_selection()
             self.region_label.clear()
             self.selection_label.setText(
