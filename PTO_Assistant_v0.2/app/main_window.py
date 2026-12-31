@@ -21,6 +21,7 @@ from . import ks2_parser
 from . import ks2_duplicate_detector
 from . import contract_parser
 from . import drawing_references
+from . import drawing_index
 from . import document_generation
 from . import id_document_templates
 from . import normative_registry
@@ -171,6 +172,7 @@ class MainWindow(QMainWindow):
             QPushButton("Извлечь текст"),
             QPushButton("Поиск по тексту"),
             QPushButton("Анализ реквизитов"),
+            QPushButton("Анализ листов PDF"),
             QPushButton("Сводка по объекту"),
             QPushButton("История версий"),
             QPushButton("Загрузить новую редакцию"),
@@ -185,6 +187,7 @@ class MainWindow(QMainWindow):
             self.index_selected_document,
             self.search_project_content,
             self.analyze_selected_document,
+            self.analyze_selected_drawing_pdf,
             self.show_project_profile,
             self.show_document_history,
             self.upload_document_revision,
@@ -2259,6 +2262,62 @@ class MainWindow(QMainWindow):
         except Exception as exc:
             QMessageBox.warning(self, "Не удалось извлечь текст", str(exc))
 
+
+
+    def analyze_selected_drawing_pdf(self):
+        """Строит консервативный индекс листов выбранного PDF."""
+        row = self.doc_table.currentRow()
+        if row < 0:
+            QMessageBox.information(self, "Анализ листов PDF", "Сначала выбери PDF в таблице документов.")
+            return
+        item = self.doc_table.item(row, 0)
+        document_id = item.data(Qt.UserRole) if item else None
+        if not document_id:
+            return
+        try:
+            result = drawing_index.analyze_stored_pdf(document_id)
+            pages = result.get("pages", [])
+            dlg = QDialog(self)
+            dlg.setWindowTitle("Индекс листов проектной документации")
+            dlg.resize(900, 600)
+            layout = QVBoxLayout(dlg)
+            notice = QLabel(
+                "Все найденные реквизиты — неподтверждённые кандидаты. "
+                "Сверь их с изображением листа и основной надписью. Автоматического подтверждения нет."
+            )
+            notice.setWordWrap(True)
+            layout.addWidget(notice)
+            table = QTableWidget(0, 5)
+            table.setHorizontalHeaderLabels(["Страница PDF", "Тип реквизита", "Найденное значение", "Уверенность", "Исходный фрагмент"])
+            table.setEditTriggers(QTableWidget.NoEditTriggers)
+            table.setSelectionBehavior(QTableWidget.SelectRows)
+            table.horizontalHeader().setStretchLastSection(True)
+            layout.addWidget(table, 1)
+            labels = {
+                "sheet_number": "Обозначение листа", "title": "Название",
+                "scale": "Масштаб", "revision": "Изменение",
+                "axis": "Оси", "elevation": "Отметка",
+            }
+            for page in pages:
+                for fact in page.get("facts", []):
+                    index = table.rowCount()
+                    table.insertRow(index)
+                    values = [
+                        str(page["page_number"]),
+                        labels.get(fact["type"], fact["type"]),
+                        fact["value"], fact["confidence"],
+                        fact["source_locator"] + " — " + fact["evidence"],
+                    ]
+                    for column, value in enumerate(values):
+                        table.setItem(index, column, QTableWidgetItem(str(value)))
+            if not pages:
+                layout.addWidget(QLabel("Явные реквизиты листов не найдены. Проверь качество текста/OCR и основную надпись вручную."))
+            close_btn = QPushButton("Закрыть")
+            close_btn.clicked.connect(dlg.accept)
+            layout.addWidget(close_btn)
+            dlg.exec()
+        except Exception as exc:
+            QMessageBox.warning(self, "Не удалось проанализировать PDF", str(exc))
 
     def analyze_selected_document(self):
         row = self.doc_table.currentRow()

@@ -6,29 +6,29 @@
 import re
 
 
-_PAGE_RE = re.compile(r"(?i)\\bстраница\\s+([0-9]+)\\b")
+_PAGE_RE = re.compile(r"(?i)\bстраница\s+([0-9]+)\b")
 _SHEET_RE = re.compile(
-    r"(?i)(?:обозначение\\s+листа|шифр\\s+листа|лист\\s*(?:№|no\\.?)?)"
-    r"\\s*[:№]?\\s*([А-ЯA-Z0-9][А-ЯA-Z0-9./_-]{0,39})"
+    r"(?i)(?:обозначение\s+листа|шифр\s+листа|лист\s*(?:№|no\.?)?)"
+    r"\s*[:№]?\s*([А-ЯA-Z0-9][А-ЯA-Z0-9./_-]{0,39})"
 )
 _TITLE_RE = re.compile(
-    r"(?i)(?:наименование\\s+листа|название\\s+листа|наименование\\s+чертежа)"
-    r"\\s*[:—-]\\s*([^;|]{3,160})"
+    r"(?i)(?:наименование\s+листа|название\s+листа|наименование\s+чертежа)"
+    r"\s*[:—-]\s*([^;|]{3,160})"
 )
 _SCALE_RE = re.compile(
-    r"(?i)(?:масштаб\\s*[:.]?\\s*|\\bм\\s*)(1\\s*:\\s*[0-9]+(?:\\s*[,./]\\s*[0-9]+)?)"
+    r"(?i)(?:масштаб\s*[:.]?\s*|\bм\s*)(1\s*:\s*[0-9]+(?:\s*[,./]\s*[0-9]+)?)"
 )
 _REVISION_RE = re.compile(
-    r"(?i)(?:изм(?:енение)?\\.?|rev(?:ision)?\\.?)\\s*[:№]?\\s*([0-9A-ZА-Я]{1,8})"
+    r"(?i)(?:изм(?:енение)?\.?|rev(?:ision)?\.?)\s*[:№]?\s*([0-9A-ZА-Я]{1,8})"
 )
 _AXIS_RE = re.compile(
-    r"(?i)оси?\\s*((?:[А-ЯA-Z]{1,2}\\s*[-–]\\s*[А-ЯA-Z]{1,2}"
-    r"(?:\\s*/\\s*[0-9]{1,3}\\s*[-–]\\s*[0-9]{1,3})?)"
-    r"|(?:[0-9]{1,3}\\s*[-–]\\s*[0-9]{1,3})"
-    r"|(?:[А-ЯA-Z]{1,2}\\s*[-–]?\\s*[0-9]{1,3}))"
+    r"(?i)оси?\s*((?:[А-ЯA-Z]{1,2}\s*[-–]\s*[А-ЯA-Z]{1,2}"
+    r"(?:\s*/\s*[0-9]{1,3}\s*[-–]\s*[0-9]{1,3})?)"
+    r"|(?:[0-9]{1,3}\s*[-–]\s*[0-9]{1,3})"
+    r"|(?:[А-ЯA-Z]{1,2}\s*[-–]?\s*[0-9]{1,3}))"
 )
 _ELEVATION_RE = re.compile(
-    r"(?i)(?:отм\\.?|отметка)\\s*([+−-]?[0-9]+(?:[.,][0-9]+)?)"
+    r"(?i)(?:отм\.?|отметка)\s*([+−-]?[0-9]+(?:[.,][0-9]+)?)"
 )
 
 
@@ -105,3 +105,47 @@ def analyze_drawing_segments(segments):
             "листа и основной надписи; автоматическое подтверждение не выполняется."
         ),
     }
+
+def analyze_stored_pdf(document_id):
+    """Анализирует сохранённый PDF и сохраняет индекс листов отдельно от общих реквизитов."""
+    import json
+    from . import database as db
+    from . import document_processing
+
+    with db.connect() as con:
+        document = con.execute(
+            "SELECT id, original_name, stored_path FROM documents WHERE id=?",
+            (document_id,),
+        ).fetchone()
+    if not document:
+        raise DrawingIndexError("Документ не найден.")
+    from pathlib import Path
+    if Path(document["stored_path"]).suffix.lower() != ".pdf":
+        raise DrawingIndexError("Анализ листов доступен только для PDF.")
+    segments = document_processing.extract_stored_document(document_id)
+    result = analyze_drawing_segments(segments)
+    payload = json.dumps(result, ensure_ascii=False)
+    with db.connect() as con:
+        con.execute(
+            """INSERT INTO drawing_page_analysis(document_id, schema_version, result_json, analyzed_at)
+               VALUES(?, 1, ?, datetime('now'))
+               ON CONFLICT(document_id) DO UPDATE SET
+                 schema_version=excluded.schema_version,
+                 result_json=excluded.result_json,
+                 analyzed_at=excluded.analyzed_at""",
+            (document_id, payload),
+        )
+    result["document_name"] = document["original_name"]
+    return result
+
+
+def get_saved_analysis(document_id):
+    """Возвращает последний сохранённый индекс листов или None."""
+    import json
+    from . import database as db
+    with db.connect() as con:
+        row = con.execute(
+            "SELECT result_json FROM drawing_page_analysis WHERE document_id=?",
+            (document_id,),
+        ).fetchone()
+    return json.loads(row["result_json"]) if row else None
