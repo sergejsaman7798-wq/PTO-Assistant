@@ -81,7 +81,7 @@ def _table_cell_facts(text):
         label = cells[index].casefold()
         value = cells[index + 1].strip()
         kind = _TABLE_LABELS.get(label)
-        if not kind or not value:
+        if not kind or not value or value.casefold() in _TABLE_LABELS:
             continue
         if kind == "sheet_number" and not re.fullmatch(
             r"[А-ЯA-Z0-9][А-ЯA-Z0-9./_-]{0,39}", value
