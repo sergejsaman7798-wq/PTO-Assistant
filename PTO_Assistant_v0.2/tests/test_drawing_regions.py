@@ -1,0 +1,101 @@
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from app import database as db
+from app import drawing_regions
+
+
+class DrawingRegionTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.old = (db.APP_DIR, db.FILES_DIR, db.DB_PATH)
+        db.APP_DIR = Path(self.temp.name) / "data"
+        db.FILES_DIR = db.APP_DIR / "files"
+        db.DB_PATH = db.APP_DIR / "test.sqlite3"
+        db.init_db()
+        self.project_id = db.add_project("Объект для областей чертежа")
+        self.pdf_path = db.FILES_DIR / "drawing.pdf"
+        self.pdf_path.parent.mkdir(parents=True, exist_ok=True)
+        self.pdf_path.write_bytes(b"PDF fixture")
+        self.document_id = db.add_document(
+            self.project_id, "drawing.pdf", self.pdf_path,
+            file_extension=".pdf", file_size=self.pdf_path.stat().st_size,
+        )
+        self.dwg_path = db.FILES_DIR / "drawing.dwg"
+        self.dwg_path.write_bytes(b"DWG fixture")
+        self.dwg_id = db.add_document(
+            self.project_id, "drawing.dwg", self.dwg_path,
+            file_extension=".dwg", file_size=self.dwg_path.stat().st_size,
+        )
+
+    def tearDown(self):
+        db.APP_DIR, db.FILES_DIR, db.DB_PATH = self.old
+        self.temp.cleanup()
+
+    def test_saves_normalized_regions_and_lists_by_page(self):
+        first = drawing_regions.add_region(
+            self.document_id, 2, .1, .2, .3, .4, 841, 594, "Фундамент Фм-2"
+        )
+        drawing_regions.add_region(
+            self.document_id, 1, .05, .1, .2, .2, 841, 594, "Узел 1"
+        )
+        rows = drawing_regions.list_regions(self.document_id)
+        self.assertEqual([row["page_number"] for row in rows], [1, 2])
+        self.assertEqual(rows[1]["id"], first)
+        self.assertEqual(rows[1]["label"], "Фундамент Фм-2")
+        self.assertAlmostEqual(rows[1]["x"], .1)
+        self.assertEqual(len(drawing_regions.list_regions(self.document_id, 2)), 1)
+        self.assertEqual(drawing_regions.list_regions(self.document_id, 3), [])
+
+    def test_rejects_region_outside_page(self):
+        with self.assertRaisesRegex(drawing_regions.DrawingRegionError, "границ"):
+            drawing_regions.add_region(self.document_id, 1, .8, .2, .3, .2, 841, 594)
+
+    def test_rejects_zero_or_negative_dimensions(self):
+        for width, height in ((0, .2), (.2, 0), (-.1, .2)):
+            with self.subTest(width=width, height=height):
+                with self.assertRaises(drawing_regions.DrawingRegionError):
+                    drawing_regions.add_region(
+                        self.document_id, 1, .1, .1, width, height, 841, 594
+                    )
+
+    def test_rejects_non_finite_coordinates(self):
+        with self.assertRaisesRegex(drawing_regions.DrawingRegionError, "конечным"):
+            drawing_regions.add_region(
+                self.document_id, 1, float("nan"), .1, .2, .2, 841, 594
+            )
+
+    def test_rejects_non_pdf_documents(self):
+        with self.assertRaisesRegex(drawing_regions.DrawingRegionError, "только для PDF"):
+            drawing_regions.add_region(self.dwg_id, 1, .1, .1, .2, .2, 841, 594)
+
+    def test_delete_is_scoped_to_document(self):
+        other = self.pdf_path.parent / "other.pdf"
+        other.write_bytes(b"another PDF")
+        other_id = db.add_document(
+            self.project_id, "other.pdf", other,
+            file_extension=".pdf", file_size=other.stat().st_size,
+        )
+        region_id = drawing_regions.add_region(
+            self.document_id, 1, .1, .1, .2, .2, 841, 594
+        )
+        self.assertFalse(drawing_regions.delete_region(region_id, other_id))
+        self.assertEqual(len(drawing_regions.list_regions(self.document_id)), 1)
+        self.assertTrue(drawing_regions.delete_region(region_id, self.document_id))
+        self.assertEqual(drawing_regions.list_regions(self.document_id), [])
+
+    def test_project_deletion_cascades_regions(self):
+        drawing_regions.add_region(self.document_id, 1, .1, .1, .2, .2, 841, 594)
+        db.delete_project(self.project_id)
+        with db.connect() as con:
+            count = con.execute("SELECT COUNT(*) FROM drawing_regions").fetchone()[0]
+        self.assertEqual(count, 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

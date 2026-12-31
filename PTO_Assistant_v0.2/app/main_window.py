@@ -22,6 +22,7 @@ from . import ks2_duplicate_detector
 from . import contract_parser
 from . import drawing_references
 from . import drawing_index
+from . import drawing_viewer
 from . import document_generation
 from . import id_document_templates
 from . import normative_registry
@@ -173,6 +174,7 @@ class MainWindow(QMainWindow):
             QPushButton("Поиск по тексту"),
             QPushButton("Анализ реквизитов"),
             QPushButton("Анализ листов PDF"),
+            QPushButton("Просмотр и выделение области"),
             QPushButton("Сводка по объекту"),
             QPushButton("История версий"),
             QPushButton("Загрузить новую редакцию"),
@@ -188,6 +190,7 @@ class MainWindow(QMainWindow):
             self.search_project_content,
             self.analyze_selected_document,
             self.analyze_selected_drawing_pdf,
+            self.open_selected_drawing_viewer,
             self.show_project_profile,
             self.show_document_history,
             self.upload_document_revision,
@@ -2318,6 +2321,22 @@ class MainWindow(QMainWindow):
             dlg.exec()
         except Exception as exc:
             QMessageBox.warning(self, "Не удалось проанализировать PDF", str(exc))
+
+    def open_selected_drawing_viewer(self):
+        """Открывает выбранный PDF для просмотра и сохранения выделенных областей."""
+        row = self.doc_table.currentRow()
+        if row < 0:
+            QMessageBox.information(self, "Просмотр чертежа", "Сначала выбери PDF-чертёж в таблице документов.")
+            return
+        item = self.doc_table.item(row, 0)
+        document_id = item.data(Qt.UserRole) if item else None
+        if not document_id:
+            return
+        try:
+            dialog = drawing_viewer.DrawingViewerDialog(self, document_id)
+            dialog.exec()
+        except Exception as exc:
+            QMessageBox.warning(self, "Не удалось открыть чертёж", str(exc))
 
     def analyze_selected_document(self):
         row = self.doc_table.currentRow()

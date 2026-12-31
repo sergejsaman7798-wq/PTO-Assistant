@@ -79,6 +79,23 @@ def init_db():
             result_json TEXT NOT NULL,
             analyzed_at TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS drawing_regions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+            page_number INTEGER NOT NULL CHECK(page_number >= 1),
+            x REAL NOT NULL CHECK(x >= 0 AND x < 1),
+            y REAL NOT NULL CHECK(y >= 0 AND y < 1),
+            width REAL NOT NULL CHECK(width > 0 AND width <= 1),
+            height REAL NOT NULL CHECK(height > 0 AND height <= 1),
+            page_width REAL NOT NULL CHECK(page_width > 0),
+            page_height REAL NOT NULL CHECK(page_height > 0),
+            label TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL,
+            CHECK(x + width <= 1.000001),
+            CHECK(y + height <= 1.000001)
+        );
+        CREATE INDEX IF NOT EXISTS ix_drawing_regions_document_page
+            ON drawing_regions(document_id, page_number, id);
         CREATE TABLE IF NOT EXISTS document_analysis (
             document_id INTEGER PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
             schema_version INTEGER NOT NULL,
