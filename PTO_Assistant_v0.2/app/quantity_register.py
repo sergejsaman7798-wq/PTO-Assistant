@@ -150,6 +150,37 @@ def create_contract(project_id, contract_number, title, source_document_id=None)
         return cur.lastrowid
 
 
+
+def update_contract(contract_id, contract_number, title, source_document_id=None):
+    """Редактирует реквизиты договора, не меняя его ID и связанные отчёты."""
+    ensure_schema()
+    number = _required(contract_number, "Номер договора")
+    name = _required(title, "Наименование договора")
+    with db.connect() as con:
+        contract = con.execute(
+            "SELECT project_id FROM quantity_contracts WHERE id=?", (contract_id,)
+        ).fetchone()
+        if contract is None:
+            raise QuantityRegisterError("Договор не найден.")
+        if source_document_id is not None:
+            _document_belongs_to_project(
+                con, source_document_id, contract["project_id"], "Договор"
+            )
+        try:
+            cur = con.execute(
+                """UPDATE quantity_contracts
+                   SET contract_number=?, title=?, source_document_id=?
+                   WHERE id=?""",
+                (number, name, source_document_id, contract_id),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise QuantityRegisterError(
+                "Другой договор с таким номером уже зарегистрирован в этом объекте."
+            ) from exc
+        if cur.rowcount != 1:
+            raise QuantityRegisterError("Не удалось обновить договор.")
+
+
 def _add_contract_item_in_connection(con, contract_id, item_code, description,
                                       unit, contract_quantity, source_document_id,
                                       source_locator, evidence):
@@ -206,6 +237,70 @@ def add_contract_item(contract_id, item_code, description, unit, contract_quanti
             con, contract_id, item_code, description, unit, contract_quantity,
             source_document_id, source_locator, evidence,
         )
+
+
+
+def update_contract_item(item_id, item_code, description, unit, contract_quantity,
+                         source_document_id, source_locator, evidence):
+    """Редактирует позицию только до появления любых строк месячного учёта."""
+    ensure_schema()
+    code = _required(item_code, "Шифр позиции")
+    name = _required(description, "Наименование позиции")
+    measure = _required(unit, "Единица измерения")
+    amount = _quantity(contract_quantity, "Договорное количество")
+    locator = _required(source_locator, "Место в исходном документе")
+    proof = _required(evidence, "Фрагмент-основание")
+    with db.connect() as con:
+        item = con.execute(
+            """SELECT i.contract_id, c.project_id
+               FROM quantity_contract_items i
+               JOIN quantity_contracts c ON c.id=i.contract_id
+               WHERE i.id=?""",
+            (item_id,),
+        ).fetchone()
+        if item is None:
+            raise QuantityRegisterError("Позиция договора не найдена.")
+        linked = con.execute(
+            "SELECT 1 FROM quantity_monthly_lines WHERE contract_item_id=? LIMIT 1",
+            (item_id,),
+        ).fetchone()
+        if linked is not None:
+            raise QuantityRegisterError(
+                "Позиция уже использована в месячном учёте и защищена от перезаписи. "
+                "Исторические объёмы и утверждённые отчёты не изменены. "
+                "Для изменения такой позиции нужна отдельная процедура ревизии с историей."
+            )
+        _document_belongs_to_project(
+            con, source_document_id, item["project_id"], "Источник договорной позиции"
+        )
+        code_key = " ".join(unicodedata.normalize("NFKC", code).split())
+        existing_codes = con.execute(
+            """SELECT id, item_code FROM quantity_contract_items
+               WHERE contract_id=? AND id<>?""",
+            (item["contract_id"], item_id),
+        ).fetchall()
+        if any(
+            " ".join(unicodedata.normalize("NFKC", str(row["item_code"])).split()) == code_key
+            for row in existing_codes
+        ):
+            raise QuantityRegisterError(
+                "Позиция с таким шифром уже есть в этом договоре "
+                "(с учётом Unicode-форм и пробелов)."
+            )
+        try:
+            cur = con.execute(
+                """UPDATE quantity_contract_items
+                   SET item_code=?, description=?, unit=?, contract_quantity=?,
+                       source_document_id=?, source_locator=?, evidence=?
+                   WHERE id=?""",
+                (code, name, measure, amount, source_document_id, locator, proof, item_id),
+            )
+        except sqlite3.IntegrityError as exc:
+            raise QuantityRegisterError(
+                "Позиция с таким шифром уже есть в этом договоре."
+            ) from exc
+        if cur.rowcount != 1:
+            raise QuantityRegisterError("Не удалось обновить позицию договора.")
 
 
 def add_contract_items(contract_id, items):

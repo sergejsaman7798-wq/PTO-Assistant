@@ -46,6 +46,63 @@ class QuantityRegisterTests(unittest.TestCase):
             sha256=hashlib.sha256(content).hexdigest(), file_size=len(content),
         )
 
+
+    def test_update_contract_preserves_contract_identity_and_reports(self):
+        report = qr.create_monthly_report(
+            self.contract_id, "2026-01", "КС-2-EDIT-CONTRACT", self.ks2_doc_1
+        )
+        qr.update_contract(
+            self.contract_id, "ДОГ-001-ИЗМ", "Уточнённое наименование",
+            self.contract_doc,
+        )
+        register = qr.get_contract_register(self.contract_id)
+        self.assertEqual(register["contract"]["contract_number"], "ДОГ-001-ИЗМ")
+        self.assertEqual(register["contract"]["title"], "Уточнённое наименование")
+        self.assertEqual(register["reports"][0]["id"], report)
+
+    def test_update_contract_rejects_duplicate_number_without_changing_data(self):
+        other = qr.create_contract(
+            self.project_id, "ДОГ-002", "Второй договор", self.contract_doc
+        )
+        with self.assertRaisesRegex(qr.QuantityRegisterError, "Другой договор"):
+            qr.update_contract(self.contract_id, "ДОГ-002", "Попытка дубля", self.contract_doc)
+        register = qr.get_contract_register(self.contract_id)
+        self.assertEqual(register["contract"]["contract_number"], "ДОГ-001")
+        self.assertNotEqual(other, self.contract_id)
+
+    def test_update_contract_item_allowed_before_monthly_use(self):
+        qr.update_contract_item(
+            self.item_id, "1.1-А", "Уточнённое наименование", "м3", "125.50",
+            self.contract_doc, "таблица 3, строка 8", "Уточнённое основание",
+        )
+        item = qr.get_contract_register(self.contract_id)["items"][0]
+        self.assertEqual(item["item_code"], "1.1-А")
+        self.assertEqual(item["description"], "Уточнённое наименование")
+        self.assertEqual(item["contract_quantity"], "125.5")
+        self.assertEqual(item["source_locator"], "таблица 3, строка 8")
+
+    def test_update_contract_item_blocked_after_monthly_line_and_preserves_history(self):
+        report = qr.create_monthly_report(
+            self.contract_id, "2026-01", "КС-2-LOCK-ITEM", self.ks2_doc_1
+        )
+        qr.add_monthly_line(
+            report, self.item_id, "12", self.ks2_doc_1,
+            "таблица 1, строка 4", "Исторический объём — 12 м3", source_unit="м3",
+        )
+        qr.approve_monthly_report(report)
+        with self.assertRaisesRegex(qr.QuantityRegisterError, "защищена от перезаписи"):
+            qr.update_contract_item(
+                self.item_id, "1.1-NEW", "Изменённое наименование", "м3", "200",
+                self.contract_doc, "таблица 9, строка 1", "Новое основание",
+            )
+        register = qr.get_contract_register(self.contract_id)
+        item = register["items"][0]
+        self.assertEqual(item["item_code"], "1.1")
+        self.assertEqual(item["description"], "Устройство бетонной подготовки")
+        self.assertEqual(item["contract_quantity"], "100")
+        self.assertEqual(item["approved_quantity"], "12")
+        self.assertEqual(register["reports"][0]["status"], "approved")
+
     def test_large_decimal_quantities_are_not_rounded_in_cumulative_register(self):
         large_contract_quantity = "100000000000000000000000000000000000000"
         item_id = qr.add_contract_item(

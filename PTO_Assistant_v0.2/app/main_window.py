@@ -786,11 +786,15 @@ class MainWindow(QMainWindow):
         add_contract_btn = QPushButton("+ Договор")
         add_item_btn = QPushButton("+ Позиция договора")
         import_contract_btn = QPushButton("Импорт позиций договора")
-        for button in (add_contract_btn, add_item_btn, import_contract_btn):
+        edit_contract_btn = QPushButton("Изменить договор")
+        edit_item_btn = QPushButton("Изменить позицию")
+        for button in (add_contract_btn, add_item_btn, import_contract_btn, edit_contract_btn, edit_item_btn):
             button.setMinimumHeight(40)
         contract_bar.addWidget(add_contract_btn)
         contract_bar.addWidget(add_item_btn)
         contract_bar.addWidget(import_contract_btn)
+        contract_bar.addWidget(edit_contract_btn)
+        contract_bar.addWidget(edit_item_btn)
         layout.addLayout(contract_bar)
 
         report_bar = QHBoxLayout()
@@ -942,6 +946,71 @@ class MainWindow(QMainWindow):
                     contract_combo.setCurrentIndex(index)
             except Exception as exc:
                 QMessageBox.warning(dlg, "Не удалось создать договор", str(exc))
+
+
+        def edit_contract():
+            contract_id = selected_contract_id()
+            if contract_id is None:
+                QMessageBox.information(dlg, "Изменить договор", "Сначала выбери договор.")
+                return
+            current = quantity_register.get_contract_register(contract_id)["contract"]
+            number, ok = QInputDialog.getText(
+                dlg, "Изменить договор", "Номер договора:", text=current["contract_number"]
+            )
+            if not ok or not number.strip():
+                return
+            title, ok = QInputDialog.getText(
+                dlg, "Изменить договор", "Наименование договора:", text=current["title"]
+            )
+            if not ok or not title.strip():
+                return
+            source_id = choose_source("Источник договора / сметы")
+            if source_id is None:
+                return
+            try:
+                quantity_register.update_contract(contract_id, number, title, source_id)
+                refresh()
+            except Exception as exc:
+                QMessageBox.warning(dlg, "Не удалось изменить договор", str(exc))
+
+        def edit_item():
+            contract_id = selected_contract_id()
+            row_index = table.currentRow()
+            register = (
+                quantity_register.get_contract_register(contract_id)
+                if contract_id is not None else None
+            )
+            if register is None or row_index < 0 or row_index >= len(register["items"]):
+                QMessageBox.information(
+                    dlg, "Изменить позицию", "Сначала выбери позицию в таблице."
+                )
+                return
+            current = register["items"][row_index]
+            prompts = [
+                ("Шифр позиции", current["item_code"]),
+                ("Наименование работ", current["description"]),
+                ("Единица измерения", current["unit"]),
+                ("Договорное количество", current["contract_quantity"]),
+                ("Место в документе", current["source_locator"]),
+                ("Фрагмент-основание", current["evidence"]),
+            ]
+            values = []
+            for title, initial in prompts:
+                value, ok = QInputDialog.getText(dlg, title, title + ":", text=initial)
+                if not ok or not value.strip():
+                    return
+                values.append(value.strip())
+            source_id = choose_source("Документ-основание позиции")
+            if source_id is None:
+                return
+            try:
+                quantity_register.update_contract_item(
+                    current["item_id"], values[0], values[1], values[2], values[3],
+                    source_id, values[4], values[5],
+                )
+                refresh()
+            except Exception as exc:
+                QMessageBox.warning(dlg, "Не удалось изменить позицию", str(exc))
 
         def add_item():
             contract_id = selected_contract_id()
@@ -1593,6 +1662,8 @@ class MainWindow(QMainWindow):
         contract_combo.currentIndexChanged.connect(refresh)
         report_combo.currentIndexChanged.connect(update_report_actions)
         add_contract_btn.clicked.connect(add_contract)
+        edit_contract_btn.clicked.connect(edit_contract)
+        edit_item_btn.clicked.connect(edit_item)
         add_item_btn.clicked.connect(add_item)
         import_contract_btn.clicked.connect(import_contract_items)
         add_report_btn.clicked.connect(add_report)
