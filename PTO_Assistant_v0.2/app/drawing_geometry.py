@@ -74,7 +74,7 @@ def analyze_drawing_image(image, max_dimension=2400):
         cv2.MORPH_RECT, (1, max(15, work_height // 35))
     )
     horizontal = cv2.morphologyEx(binary, cv2.MORPH_OPEN, horizontal_kernel)
-    vertical = cv2.morphologyEx(binary, cv2.MORPH_OPEN, vertical)
+    vertical = cv2.morphologyEx(binary, cv2.MORPH_OPEN, vertical_kernel)
     line_mask = cv2.bitwise_or(horizontal, vertical)
 
     lines = []
