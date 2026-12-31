@@ -30,7 +30,7 @@ class DrawingCanvas(QGraphicsView):
         self._selection_item = None
         self._selection = None
 
-    def set_page(self, pixmap, saved_regions=()):
+    def set_page(self, pixmap, saved_regions=(), geometry_candidates=()):
         self._scene.clear()
         self._selection_item = None
         self._selection = None
@@ -38,6 +38,24 @@ class DrawingCanvas(QGraphicsView):
         self._scene.addPixmap(pixmap)
         self._page_rect = QRectF(0, 0, pixmap.width(), pixmap.height())
         self._scene.setSceneRect(self._page_rect)
+        # Временные геометрические кандидаты; в БД они не сохраняются.
+        for candidate in geometry_candidates:
+            bounds = candidate.get("bounds", {})
+            try:
+                x = float(bounds["x"]) * pixmap.width()
+                y = float(bounds["y"]) * pixmap.height()
+                width = float(bounds["width"]) * pixmap.width()
+                height = float(bounds["height"]) * pixmap.height()
+            except (KeyError, TypeError, ValueError):
+                continue
+            if width <= 0 or height <= 0:
+                continue
+            color = QColor("#F2C14E") if candidate.get("type") == "line" else QColor("#55A7E8")
+            overlay = QGraphicsRectItem(QRectF(x, y, width, height))
+            overlay.setPen(QPen(color, 2, Qt.PenStyle.DashLine))
+            overlay.setBrush(QBrush(Qt.BrushStyle.NoBrush))
+            overlay.setZValue(3)
+            self._scene.addItem(overlay)
         for region in saved_regions:
             rect = QRectF(
                 region["x"] * pixmap.width(), region["y"] * pixmap.height(),
@@ -129,6 +147,7 @@ class DrawingViewerDialog(QDialog):
         self.pdf = None
         self.image = None
         self.page_index = 0
+        self.geometry_result = None
         self.page_width = 0.0
         self.page_height = 0.0
         path = document_processing.verify_stored_document(self.document_id)
@@ -174,9 +193,11 @@ class DrawingViewerDialog(QDialog):
         self.zoom_out_button = QPushButton("−")
         self.zoom_in_button = QPushButton("+")
         self.fit_button = QPushButton("Вписать лист")
+        self.geometry_button = QPushButton("Анализ геометрии")
         self.page_label = QLabel()
         for widget in (self.previous_button, self.page_label, self.next_button,
-                       self.zoom_out_button, self.zoom_in_button, self.fit_button):
+                       self.zoom_out_button, self.zoom_in_button, self.fit_button,
+                       self.geometry_button):
             toolbar.addWidget(widget)
         layout.addLayout(toolbar)
         self.canvas = DrawingCanvas(self)
@@ -186,6 +207,11 @@ class DrawingViewerDialog(QDialog):
         )
         self.selection_label.setWordWrap(True)
         layout.addWidget(self.selection_label)
+        self.geometry_label = QLabel(
+            "Геометрический анализ не выполнялся. Результаты будут только кандидатами для проверки."
+        )
+        self.geometry_label.setWordWrap(True)
+        layout.addWidget(self.geometry_label)
         save_row = QHBoxLayout()
         self.region_label = QLineEdit()
         self.region_label.setPlaceholderText("Название области (необязательно)")
@@ -217,6 +243,7 @@ class DrawingViewerDialog(QDialog):
         self.zoom_out_button.clicked.connect(lambda: self.canvas.zoom(1 / 1.25))
         self.zoom_in_button.clicked.connect(lambda: self.canvas.zoom(1.25))
         self.fit_button.clicked.connect(self.canvas.fit_page)
+        self.geometry_button.clicked.connect(self.analyze_current_page)
         self.save_button.clicked.connect(self.save_region)
         self.delete_button.clicked.connect(self.delete_region)
         self.close_button.clicked.connect(self.close)
@@ -265,7 +292,11 @@ class DrawingViewerDialog(QDialog):
             pixmap, self.page_width, self.page_height = self._render_page(index)
             self.page_index = index
             saved = drawing_regions.list_regions(self.document_id, index + 1)
+            self.geometry_result = None
             self.canvas.set_page(pixmap, saved)
+            self.geometry_label.setText(
+                "Геометрический анализ не выполнялся. Результаты будут только кандидатами для проверки."
+            )
             self.page_label.setText(f"Страница {index + 1} из {self.page_count}")
             self.previous_button.setEnabled(index > 0)
             self.next_button.setEnabled(index + 1 < self.page_count)
@@ -275,6 +306,48 @@ class DrawingViewerDialog(QDialog):
             self._refresh_regions_table()
         except Exception as exc:
             QMessageBox.warning(self, "Ошибка отображения страницы", str(exc))
+
+    def _render_page_for_analysis(self, index):
+        """Возвращает копию листа PIL, не изменяя исходный документ."""
+        if self.pdf is not None:
+            page = self.pdf[index]
+            width, height = page.get_size()
+            if width <= 0 or height <= 0:
+                raise ValueError("У страницы PDF некорректные размеры.")
+            scale = min(1.5, 2400.0 / max(width, height))
+            bitmap = page.render(scale=scale)
+            with bitmap.to_pil() as source_image:
+                return source_image.copy()
+        if self.image is None:
+            raise ValueError("Источник изображения закрыт.")
+        self.image.seek(index)
+        return self.image.copy()
+
+    def analyze_current_page(self):
+        """Запускает локальный анализ и показывает неподтверждённые кандидаты."""
+        self.geometry_button.setEnabled(False)
+        self.geometry_button.setText("Анализирую…")
+        try:
+            from .drawing_geometry import analyze_drawing_image
+            with self._render_page_for_analysis(self.page_index) as source_image:
+                result = analyze_drawing_image(source_image)
+            self.geometry_result = result
+            pixmap, self.page_width, self.page_height = self._render_page(self.page_index)
+            saved = drawing_regions.list_regions(self.document_id, self.page_index + 1)
+            candidates = result["lines"] + result["rectangular_contours"]
+            self.canvas.set_page(pixmap, saved, candidates)
+            self.geometry_label.setText(
+                f"Найдено кандидатов: линий — {len(result['lines'])}, "
+                f"четырёхугольных контуров — {len(result['rectangular_contours'])}. "
+                "Жёлтый пунктир — линии, синий — контуры. Это не распознанные конструкции; "
+                "проверь вручную. Ничего не подтверждается и не сохраняется автоматически."
+            )
+        except Exception as exc:
+            self.geometry_result = None
+            QMessageBox.warning(self, "Ошибка геометрического анализа", str(exc))
+        finally:
+            self.geometry_button.setEnabled(True)
+            self.geometry_button.setText("Анализ геометрии")
 
     def _refresh_regions_table(self):
         rows = drawing_regions.list_regions(self.document_id)
