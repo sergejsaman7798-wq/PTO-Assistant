@@ -7,6 +7,7 @@ import re
 
 
 _PAGE_RE = re.compile(r"(?i)\bстраница\s+([0-9]+)\b")
+_FRAME_RE = re.compile(r"(?i)\bкадр\s+([0-9]+)\b")
 _SHEET_RE = re.compile(
     r"(?i)(?:обозначение\s+листа|шифр\s+листа|лист\s*(?:№|no\.?)?)"
     r"\s*[:№]?\s*([А-ЯA-Z0-9][А-ЯA-Z0-9./_-]{0,39})"
@@ -70,9 +71,17 @@ def analyze_drawing_segments(segments):
         locator = str(part.get("locator") or "").strip()
         text = str(part.get("text") or "").strip()
         page_match = _PAGE_RE.search(locator)
-        if not page_match or not text:
+        frame_match = _FRAME_RE.search(locator)
+        if page_match:
+            page_number = int(page_match.group(1))
+        elif frame_match:
+            page_number = int(frame_match.group(1))
+        elif locator.casefold() == "изображение":
+            page_number = 1
+        else:
             continue
-        page_number = int(page_match.group(1))
+        if not text:
+            continue
         if page_number < 1:
             continue
         page = pages.setdefault(page_number, {"page_number": page_number, "facts": []})
@@ -106,8 +115,8 @@ def analyze_drawing_segments(segments):
         ),
     }
 
-def analyze_stored_pdf(document_id):
-    """Анализирует сохранённый PDF и сохраняет индекс листов отдельно от общих реквизитов."""
+def analyze_stored_drawing(document_id):
+    """Анализирует PDF или растровый скан и сохраняет индекс листов/кадров."""
     import json
     from . import database as db
     from . import document_processing
@@ -120,8 +129,12 @@ def analyze_stored_pdf(document_id):
     if not document:
         raise DrawingIndexError("Документ не найден.")
     from pathlib import Path
-    if Path(document["stored_path"]).suffix.lower() != ".pdf":
-        raise DrawingIndexError("Анализ листов доступен только для PDF.")
+    extension = Path(document["stored_path"]).suffix.lower()
+    from .drawing_regions import DRAWING_IMAGE_FORMATS
+    if extension != ".pdf" and extension not in DRAWING_IMAGE_FORMATS:
+        raise DrawingIndexError(
+            "Анализ доступен для PDF и растровых сканов (PNG, JPG, TIFF, BMP)."
+        )
     segments = document_processing.extract_stored_document(document_id)
     result = analyze_drawing_segments(segments)
     payload = json.dumps(result, ensure_ascii=False)
@@ -137,6 +150,11 @@ def analyze_stored_pdf(document_id):
         )
     result["document_name"] = document["original_name"]
     return result
+
+
+def analyze_stored_pdf(document_id):
+    """Совместимость со старым вызовом анализа PDF."""
+    return analyze_stored_drawing(document_id)
 
 
 def get_saved_analysis(document_id):

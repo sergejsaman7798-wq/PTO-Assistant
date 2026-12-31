@@ -173,7 +173,7 @@ class MainWindow(QMainWindow):
             QPushButton("Извлечь текст"),
             QPushButton("Поиск по тексту"),
             QPushButton("Анализ реквизитов"),
-            QPushButton("Анализ листов PDF"),
+            QPushButton("Анализ листов чертежа"),
             QPushButton("Просмотр и выделение области"),
             QPushButton("Сводка по объекту"),
             QPushButton("История версий"),
@@ -2271,14 +2271,17 @@ class MainWindow(QMainWindow):
         """Строит консервативный индекс листов выбранного PDF."""
         row = self.doc_table.currentRow()
         if row < 0:
-            QMessageBox.information(self, "Анализ листов PDF", "Сначала выбери PDF в таблице документов.")
+            QMessageBox.information(
+                self, "Анализ листов чертежа",
+                "Сначала выбери PDF или растровый скан (PNG, JPG, TIFF, BMP)."
+            )
             return
         item = self.doc_table.item(row, 0)
         document_id = item.data(Qt.UserRole) if item else None
         if not document_id:
             return
         try:
-            result = drawing_index.analyze_stored_pdf(document_id)
+            result = drawing_index.analyze_stored_drawing(document_id)
             pages = result.get("pages", [])
             dlg = QDialog(self)
             dlg.setWindowTitle("Индекс листов проектной документации")
@@ -2291,7 +2294,7 @@ class MainWindow(QMainWindow):
             notice.setWordWrap(True)
             layout.addWidget(notice)
             table = QTableWidget(0, 5)
-            table.setHorizontalHeaderLabels(["Страница PDF", "Тип реквизита", "Найденное значение", "Уверенность", "Исходный фрагмент"])
+            table.setHorizontalHeaderLabels(["Страница / кадр", "Тип реквизита", "Найденное значение", "Уверенность", "Исходный фрагмент"])
             table.setEditTriggers(QTableWidget.NoEditTriggers)
             table.setSelectionBehavior(QTableWidget.SelectRows)
             table.horizontalHeader().setStretchLastSection(True)
@@ -2320,7 +2323,7 @@ class MainWindow(QMainWindow):
             layout.addWidget(close_btn)
             dlg.exec()
         except Exception as exc:
-            QMessageBox.warning(self, "Не удалось проанализировать PDF", str(exc))
+            QMessageBox.warning(self, "Не удалось проанализировать чертёж", str(exc))
 
     def open_selected_drawing_viewer(self):
         """Открывает PDF или растровый скан для выделения областей."""

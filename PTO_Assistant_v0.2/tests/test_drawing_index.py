@@ -54,6 +54,23 @@ class DrawingIndexTests(unittest.TestCase):
         ])
         self.assertEqual(result["pages"], [])
 
+    def test_groups_single_raster_image_as_page_one(self):
+        result = analyze_drawing_segments([
+            {"locator": "изображение", "text": "Лист КЖ-08"}
+        ])
+        self.assertEqual(result["pages"][0]["page_number"], 1)
+        self.assertEqual(result["pages"][0]["facts"][0]["value"], "КЖ-08")
+
+    def test_groups_multipage_raster_frames(self):
+        result = analyze_drawing_segments([
+            {"locator": "кадр 1", "text": "Лист АР-01"},
+            {"locator": "кадр 2", "text": "Лист АР-02"},
+        ])
+        self.assertEqual([p["page_number"] for p in result["pages"]], [1, 2])
+        self.assertEqual(
+            [p["facts"][0]["value"] for p in result["pages"]], ["АР-01", "АР-02"]
+        )
+
     def test_empty_input_is_rejected(self):
         with self.assertRaises(DrawingIndexError):
             analyze_drawing_segments([])
