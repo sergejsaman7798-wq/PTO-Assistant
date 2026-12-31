@@ -113,6 +113,37 @@ class DrawingRegionTests(unittest.TestCase):
             count = con.execute("SELECT COUNT(*) FROM drawing_regions").fetchone()[0]
         self.assertEqual(count, 0)
 
+    def test_saves_and_reads_polygon_without_breaking_rectangles(self):
+        polygon_id = drawing_regions.add_polygon_region(
+            self.document_id, 1, [(0.1, 0.1), (0.8, 0.1), (0.7, 0.7), (0.1, 0.8)],
+            2400, 1600, "Контур фундамента"
+        )
+        rectangle_id = drawing_regions.add_region(
+            self.document_id, 1, .2, .2, .2, .2, 2400, 1600, "Старый прямоугольник"
+        )
+        rows = drawing_regions.list_regions(self.document_id, 1)
+        polygon = next(row for row in rows if row["id"] == polygon_id)
+        rectangle = next(row for row in rows if row["id"] == rectangle_id)
+        self.assertEqual(polygon["geometry_type"], "polygon")
+        self.assertEqual(len(polygon["points"]), 4)
+        self.assertEqual(rectangle["geometry_type"], "rectangle")
+        self.assertIsNone(rectangle["points"])
+
+    def test_polygon_validation_rejects_invalid_shapes(self):
+        invalid = [
+            [(0.1, 0.1), (0.2, 0.2)],
+            [(0.1, 0.1), (0.8, 0.8), (0.1, 0.1)],
+            [(0.1, 0.1), (0.8, 0.8), (0.1, 0.8), (0.8, 0.1)],
+            [(0.1, 0.1), (1.1, 0.2), (0.2, 0.8)],
+            [(0.1, 0.1), (0.2, 0.2), (0.3, 0.3)],
+        ]
+        for points in invalid:
+            with self.subTest(points=points):
+                with self.assertRaises(drawing_regions.DrawingRegionError):
+                    drawing_regions.add_polygon_region(
+                        self.document_id, 1, points, 2400, 1600
+                    )
+
 
 if __name__ == "__main__":
     unittest.main()
