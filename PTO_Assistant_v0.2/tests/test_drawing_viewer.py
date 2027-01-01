@@ -123,6 +123,46 @@ class DrawingCanvasGeometryOverlayTests(unittest.TestCase):
         self.assertAlmostEqual(moved.y(), 180, delta=2)
         self.assertIsNone(self.canvas.selected_region())
 
+    def test_freehand_contour_supports_undo_and_redo(self):
+        self.canvas.resize(1000, 800)
+        self.canvas.set_page(self.pixmap)
+        self.canvas.resetTransform()
+        self.canvas.set_mode("freehand")
+        self.canvas.show()
+        self.app.processEvents()
+
+        points = [
+            QPointF(100, 100), QPointF(800, 100),
+            QPointF(800, 600), QPointF(100, 600),
+        ]
+        start = self.canvas.mapFromScene(points[0])
+        QTest.mousePress(
+            self.canvas.viewport(), Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier, start,
+        )
+        for point in points[1:]:
+            QTest.mouseMove(self.canvas.viewport(), self.canvas.mapFromScene(point), 20)
+        QTest.mouseRelease(
+            self.canvas.viewport(), Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier, self.canvas.mapFromScene(points[-1]),
+        )
+        self.app.processEvents()
+
+        selected = self.canvas.selected_region()
+        self.assertIsNotNone(selected)
+        self.assertEqual(selected["geometry_type"], "polygon")
+        self.assertGreaterEqual(len(selected["points"]), 3)
+
+        self.canvas.undo()
+        self.assertIsNone(self.canvas.selected_region())
+        self.assertEqual(self.canvas._points, [])
+
+        self.canvas.redo()
+        restored = self.canvas.selected_region()
+        self.assertIsNotNone(restored)
+        self.assertEqual(restored["geometry_type"], "polygon")
+        self.assertEqual(restored["points"], selected["points"])
+
     def test_saved_polygon_is_rendered_as_polygon_overlay(self):
         saved = [{"geometry_type": "polygon", "points": [(0.1, 0.1), (0.8, 0.1), (0.7, 0.7), (0.1, 0.8)],
                   "x": .1, "y": .1, "width": .7, "height": .7}]
