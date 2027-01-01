@@ -10,7 +10,7 @@ sys.path.insert(0, str(ROOT))
 
 from PySide6.QtWidgets import QApplication, QGraphicsRectItem, QGraphicsPolygonItem
 from PySide6.QtGui import QPixmap
-from PySide6.QtCore import QPointF
+from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
 from app.drawing_viewer import DrawingCanvas
 
