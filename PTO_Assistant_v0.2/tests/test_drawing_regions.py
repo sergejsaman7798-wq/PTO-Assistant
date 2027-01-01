@@ -129,11 +129,19 @@ class DrawingRegionTests(unittest.TestCase):
         self.assertEqual(rectangle["geometry_type"], "rectangle")
         self.assertIsNone(rectangle["points"])
 
+    def test_polygon_allows_collinear_intermediate_vertex(self):
+        points = [
+            (0.0, 0.0), (0.5, 0.0), (1.0, 0.0),
+            (1.0, 1.0), (0.0, 1.0),
+        ]
+        self.assertEqual(drawing_regions.validate_polygon(points), points)
+
     def test_polygon_validation_rejects_invalid_shapes(self):
         invalid = [
             [(0.1, 0.1), (0.2, 0.2)],
             [(0.1, 0.1), (0.8, 0.8), (0.1, 0.1)],
             [(0.1, 0.1), (0.8, 0.8), (0.1, 0.8), (0.8, 0.1)],
+            [(0.0, 0.0), (1.0, 0.0), (0.5, 0.0), (0.0, 1.0)],
             [(0.1, 0.1), (1.1, 0.2), (0.2, 0.8)],
             [(0.1, 0.1), (0.2, 0.2), (0.3, 0.3)],
         ]
