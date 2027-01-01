@@ -163,6 +163,61 @@ class DrawingCanvasGeometryOverlayTests(unittest.TestCase):
         self.assertEqual(restored["geometry_type"], "polygon")
         self.assertEqual(restored["points"], selected["points"])
 
+    def test_cancel_selection_clears_open_and_completed_contours(self):
+        self.canvas.set_page(self.pixmap)
+        self.canvas.set_mode("polygon")
+        self.canvas._points = [
+            QPointF(100, 100), QPointF(800, 100), QPointF(800, 600),
+        ]
+        ok, message = self.canvas.finish_polygon()
+        self.assertTrue(ok, message)
+        self.assertIsNotNone(self.canvas.selected_region())
+
+        self.canvas.cancel_selection()
+
+        self.assertIsNone(self.canvas.selected_region())
+        self.assertEqual(self.canvas._points, [])
+        self.assertEqual(self.canvas._undo, [])
+        self.assertEqual(self.canvas._redo, [])
+
+    def test_page_change_discards_temporary_selection_and_candidates(self):
+        self.canvas.set_page(
+            self.pixmap,
+            geometry_candidates=[
+                {"type": "line", "bounds": {"x": .1, "y": .2, "width": .7, "height": .01}},
+            ],
+        )
+        self.canvas.set_mode("polygon")
+        self.canvas._points = [
+            QPointF(100, 100), QPointF(800, 100), QPointF(800, 600),
+        ]
+        ok, message = self.canvas.finish_polygon()
+        self.assertTrue(ok, message)
+
+        second_page = QPixmap(1200, 900)
+        saved = [{
+            "geometry_type": "polygon",
+            "points": [(0.1, 0.1), (0.8, 0.1), (0.7, 0.7), (0.1, 0.8)],
+            "x": .1, "y": .1, "width": .7, "height": .7,
+        }]
+        self.canvas.set_page(second_page, saved_regions=saved)
+
+        self.assertIsNone(self.canvas.selected_region())
+        self.assertEqual(self.canvas._points, [])
+        polygons = [
+            item for item in self.canvas.scene().items()
+            if isinstance(item, QGraphicsPolygonItem)
+        ]
+        rectangles = [
+            item for item in self.canvas.scene().items()
+            if isinstance(item, QGraphicsRectItem)
+        ]
+        self.assertEqual(len(polygons), 1)
+        self.assertEqual(len(rectangles), 0)
+        restored = polygons[0].polygon()
+        self.assertAlmostEqual(restored.at(0).x(), 120, places=5)
+        self.assertAlmostEqual(restored.at(0).y(), 90, places=5)
+
     def test_saved_polygon_is_rendered_as_polygon_overlay(self):
         saved = [{"geometry_type": "polygon", "points": [(0.1, 0.1), (0.8, 0.1), (0.7, 0.7), (0.1, 0.8)],
                   "x": .1, "y": .1, "width": .7, "height": .7}]
