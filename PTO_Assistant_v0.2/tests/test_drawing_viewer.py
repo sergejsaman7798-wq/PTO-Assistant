@@ -76,6 +76,15 @@ class DrawingCanvasGeometryOverlayTests(unittest.TestCase):
         self.assertIsNone(self.canvas.selected_region())
         self.assertEqual(len(self.canvas._points), 4)
 
+    def test_add_vertex_requires_existing_segment_and_does_not_duplicate_single_point(self):
+        self.canvas.set_page(self.pixmap)
+        self.canvas.set_mode("polygon")
+        self.canvas._points = [QPointF(120, 140)]
+        self.assertFalse(self.canvas.add_vertex())
+        self.assertEqual(len(self.canvas._points), 1)
+        self.assertEqual((self.canvas._points[0].x(), self.canvas._points[0].y()), (120, 140))
+        self.assertEqual(self.canvas._undo, [])
+
     def test_polygon_vertex_undo_and_redo(self):
         self.canvas.set_page(self.pixmap)
         self.canvas.set_mode("polygon")
