@@ -177,17 +177,16 @@ class DrawingCanvas(QGraphicsView):
         return self._finish_polygon()
 
     def add_vertex(self):
-        if not self._points:
+        # Новую вершину можно вставить только на существующий отрезок.
+        # При одной точке отрезка ещё нет — не создаём дубликат координат.
+        if len(self._points) < 2:
             return False
         self._snapshot()
-        if len(self._points) == 1:
-            self._points.append(QPointF(self._points[0]))
-        else:
-            index = self._selected_vertex if self._selected_vertex is not None else len(self._points)-1
-            next_index = (index + 1) % len(self._points)
-            a, b = self._points[index], self._points[next_index]
-            self._points.insert(next_index, QPointF((a.x()+b.x())/2, (a.y()+b.y())/2))
-            self._selected_vertex = next_index
+        index = self._selected_vertex if self._selected_vertex is not None else len(self._points)-1
+        next_index = (index + 1) % len(self._points)
+        a, b = self._points[index], self._points[next_index]
+        self._points.insert(next_index, QPointF((a.x()+b.x())/2, (a.y()+b.y())/2))
+        self._selected_vertex = next_index
         self._selection = None
         self._draw_selection()
         return True
