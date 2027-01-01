@@ -132,5 +132,85 @@ class DrawingCanvasGeometryOverlayTests(unittest.TestCase):
         self.assertEqual(overlays[0].pen().color().name(), "#159b75")
 
 
+class DrawingCanvasPersistenceIntegrationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.app = QApplication.instance() or QApplication([])
+
+    def setUp(self):
+        import tempfile
+        from app import database as db
+        self.db = db
+        self.temp = tempfile.TemporaryDirectory()
+        self.old_paths = (db.APP_DIR, db.FILES_DIR, db.DB_PATH)
+        db.APP_DIR = Path(self.temp.name) / "data"
+        db.FILES_DIR = db.APP_DIR / "files"
+        db.DB_PATH = db.APP_DIR / "test.sqlite3"
+        db.init_db()
+        project_id = db.add_project("Интеграционная проверка контуров")
+        drawing_path = db.FILES_DIR / "drawing.pdf"
+        drawing_path.parent.mkdir(parents=True, exist_ok=True)
+        drawing_path.write_bytes(b"PDF fixture")
+        self.document_id = db.add_document(
+            project_id, "drawing.pdf", drawing_path,
+            file_extension=".pdf", file_size=drawing_path.stat().st_size,
+        )
+        from app import drawing_regions
+        self.drawing_regions = drawing_regions
+
+    def tearDown(self):
+        self.db.APP_DIR, self.db.FILES_DIR, self.db.DB_PATH = self.old_paths
+        self.temp.cleanup()
+
+    def test_polygon_survives_database_reload_and_canvas_recreation(self):
+        expected = [(0.12, 0.15), (0.82, 0.18), (0.74, 0.76), (0.16, 0.84)]
+        self.drawing_regions.add_polygon_region(
+            self.document_id, 1, expected, 1000, 800, "Контур опоры"
+        )
+        self.drawing_regions.add_region(
+            self.document_id, 1, 0.2, 0.2, 0.1, 0.1, 1000, 800, "Старый прямоугольник"
+        )
+
+        # Читаем данные заново из SQLite — это имитирует повторное открытие проекта.
+        saved = self.drawing_regions.list_regions(self.document_id, 1)
+        polygon_row = next(row for row in saved if row["geometry_type"] == "polygon")
+        self.assertEqual(len(polygon_row["points"]), len(expected))
+        for actual, wanted in zip(polygon_row["points"], expected):
+            self.assertAlmostEqual(actual[0], wanted[0], places=7)
+            self.assertAlmostEqual(actual[1], wanted[1], places=7)
+
+        first_canvas = DrawingCanvas()
+        first_canvas.set_page(QPixmap(1000, 800), saved)
+        polygon_items = [
+            item for item in first_canvas.scene().items()
+            if isinstance(item, QGraphicsPolygonItem)
+        ]
+        self.assertEqual(len(polygon_items), 1)
+        first_polygon = polygon_items[0].polygon()
+        self.assertEqual(first_polygon.count(), len(expected))
+        self.assertAlmostEqual(first_polygon.at(0).x(), expected[0][0] * 1000, places=5)
+        self.assertAlmostEqual(first_polygon.at(0).y(), expected[0][1] * 800, places=5)
+
+        # Масштабирование меняет только вид, а не сохранённые координаты сцены.
+        first_canvas.zoom(1.75)
+        first_canvas.fit_page()
+        self.assertAlmostEqual(first_polygon.at(0).x(), expected[0][0] * 1000, places=5)
+        self.assertAlmostEqual(first_polygon.at(0).y(), expected[0][1] * 800, places=5)
+
+        # Повторно создаём полотно и передаём снова прочитанные из БД области.
+        reopened_canvas = DrawingCanvas()
+        reopened_canvas.set_page(QPixmap(1000, 800), saved)
+        restored = [
+            item for item in reopened_canvas.scene().items()
+            if isinstance(item, QGraphicsPolygonItem)
+        ]
+        self.assertEqual(len(restored), 1)
+        self.assertEqual(restored[0].polygon().count(), len(expected))
+        self.assertAlmostEqual(restored[0].polygon().at(2).x(), expected[2][0] * 1000, places=5)
+        self.assertAlmostEqual(restored[0].polygon().at(2).y(), expected[2][1] * 800, places=5)
+
+
+
+
 if __name__ == "__main__":
     unittest.main()
