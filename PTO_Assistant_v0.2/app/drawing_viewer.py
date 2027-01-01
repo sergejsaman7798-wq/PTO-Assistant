@@ -246,7 +246,15 @@ class DrawingCanvas(QGraphicsView):
                     self._selection = None
                     self._draw_selection()
             elif self._mode == "freehand":
-                self.cancel_selection()
+                # Сохраняем предыдущее состояние в истории: свободный контур
+                # тоже должен поддерживать отмену и повтор, как многоугольник.
+                self._snapshot()
+                for item in self._selection_items:
+                    self._scene.removeItem(item)
+                self._selection_items = []
+                self._points = []
+                self._selection = None
+                self._selected_vertex = None
                 self._freehand_points = [point]
             event.accept()
             return
