@@ -11,6 +11,7 @@ sys.path.insert(0, str(ROOT))
 from PySide6.QtWidgets import QApplication, QGraphicsRectItem, QGraphicsPolygonItem
 from PySide6.QtGui import QPixmap
 from PySide6.QtCore import QPointF
+from PySide6.QtTest import QTest
 from app.drawing_viewer import DrawingCanvas
 
 
@@ -96,6 +97,31 @@ class DrawingCanvasGeometryOverlayTests(unittest.TestCase):
         self.assertEqual(len(self.canvas._points), 4)
         self.canvas.redo()
         self.assertEqual(len(self.canvas._points), 5)
+
+    def test_polygon_vertex_can_be_dragged_with_mouse(self):
+        self.canvas.resize(1000, 800)
+        self.canvas.set_page(self.pixmap)
+        self.canvas.resetTransform()
+        self.canvas.set_mode("polygon")
+        self.canvas._points = [
+            QPointF(100, 100), QPointF(800, 100),
+            QPointF(800, 600), QPointF(100, 600),
+        ]
+        self.canvas._draw_selection()
+        self.canvas.show()
+        self.app.processEvents()
+
+        start = self.canvas.mapFromScene(QPointF(800, 100))
+        finish = self.canvas.mapFromScene(QPointF(700, 180))
+        QTest.mousePress(self.canvas.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, start)
+        QTest.mouseMove(self.canvas.viewport(), finish, 50)
+        QTest.mouseRelease(self.canvas.viewport(), Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, finish)
+        self.app.processEvents()
+
+        moved = self.canvas._points[1]
+        self.assertAlmostEqual(moved.x(), 700, delta=2)
+        self.assertAlmostEqual(moved.y(), 180, delta=2)
+        self.assertIsNone(self.canvas.selected_region())
 
     def test_saved_polygon_is_rendered_as_polygon_overlay(self):
         saved = [{"geometry_type": "polygon", "points": [(0.1, 0.1), (0.8, 0.1), (0.7, 0.7), (0.1, 0.8)],
