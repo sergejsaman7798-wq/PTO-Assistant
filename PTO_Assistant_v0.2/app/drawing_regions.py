@@ -94,9 +94,23 @@ def validate_polygon(points):
         normalized.pop()
     if len(set(normalized)) != len(normalized):
         raise DrawingRegionError("Повторяющиеся вершины нужно удалить или переместить.")
-    # Сначала проверяем пересечения сторон: у "бантика" (bow-tie) знаковая
-    # площадь может быть нулевой, но первичная ошибка именно самопересечение.
+    # Сначала проверяем наложение соседних сторон. Обычная общая вершина
+    # допустима, но если две коллинеарные стороны выходят из неё в одном
+    # направлении, они частично накладываются друг на друга.
     count = len(normalized)
+    for i in range(count):
+        previous = normalized[(i - 1) % count]
+        current = normalized[i]
+        following = normalized[(i + 1) % count]
+        if abs(_orientation(previous, current, following)) <= 1e-10:
+            first = (previous[0] - current[0], previous[1] - current[1])
+            second = (following[0] - current[0], following[1] - current[1])
+            if first[0] * second[0] + first[1] * second[1] > 1e-10:
+                raise DrawingRegionError(
+                    "Соседние стороны контура накладываются друг на друга. Исправь вершины."
+                )
+    # У "бантика" (bow-tie) знаковая площадь может быть нулевой,
+    # но первичная ошибка именно самопересечение.
     for i in range(count):
         a, b = normalized[i], normalized[(i + 1) % count]
         for j in range(i + 1, count):
