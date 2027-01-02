@@ -80,6 +80,14 @@ class DrawingCanvas(QGraphicsView):
     def set_mode(self, mode):
         if mode not in ("rectangle", "polygon", "freehand"):
             raise ValueError("Неизвестный режим выделения.")
+        # Если свободный контур не прошёл проверку, разрешаем перейти к
+        # режиму многоугольника и исправить его вершины, не теряя набросок.
+        if mode == "polygon" and self._mode == "freehand" and self._points and not self._selection:
+            self._mode = mode
+            self._selected_vertex = None
+            self._drag_origin = None
+            self._draw_selection()
+            return
         self.cancel_selection()
         self._mode = mode
 
