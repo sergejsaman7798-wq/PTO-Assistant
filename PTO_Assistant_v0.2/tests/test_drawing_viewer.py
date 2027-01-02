@@ -123,6 +123,25 @@ class DrawingCanvasGeometryOverlayTests(unittest.TestCase):
         self.assertAlmostEqual(moved.y(), 180, delta=2)
         self.assertIsNone(self.canvas.selected_region())
 
+    def test_invalid_freehand_contour_can_be_switched_to_polygon_editing(self):
+        self.canvas.set_page(self.pixmap)
+        self.canvas.set_mode("freehand")
+        invalid_points = [
+            QPointF(100, 100), QPointF(800, 600),
+            QPointF(100, 600), QPointF(800, 100),
+        ]
+        self.canvas._points = list(invalid_points)
+        self.canvas._selection = None
+
+        self.canvas.set_mode("polygon")
+
+        self.assertEqual(self.canvas.mode(), "polygon")
+        self.assertEqual(self.canvas._points, invalid_points)
+        self.assertIsNone(self.canvas.selected_region())
+        self.assertTrue(self.canvas.add_vertex())
+        self.assertEqual(len(self.canvas._points), 5)
+        self.assertIsNone(self.canvas.selected_region())
+
     def test_freehand_contour_supports_undo_and_redo(self):
         self.canvas.resize(1000, 800)
         self.canvas.set_page(self.pixmap)
